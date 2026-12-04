@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 800" role="img" aria-labelledby="title desc">
+  <title id="title">GPT-Terra 6.1 Low Vorschau</title>
+  <desc id="desc">Screenshot folgt nach möglicher Browserprüfung.</desc>
+  <rect width="1280" height="800" fill="#e8e0d4"/>
+  <path d="M0 530h1280v270H0z" fill="#b78d68"/>
+  <path d="M0 0h1280v530H0z" fill="#f5f2e9"/>
+  <path d="M0 385h1280v145H0z" fill="#d7d9c9"/>
+  <path d="M190 125h270v210H190z" fill="#b6d5d4" stroke="#fffdf8" stroke-width="18"/>
+  <path d="M325 125v210M190 230h270" stroke="#fffdf8" stroke-width="12"/>
+  <path d="M700 410h410v28H700zM735 438v92m340-92v92" fill="#775b48" stroke="#775b48" stroke-width="18"/>
+  <ellipse cx="560" cy="590" rx="115" ry="62" fill="#b68b68"/>
+  <circle cx="560" cy="500" r="58" fill="#b68b68"/>
+  <path d="m516 462-10-66 48 36m24 0 48-36-10 66" fill="#b68b68" stroke="#b68b68" stroke-width="18" stroke-linejoin="round"/>
+  <circle cx="540" cy="496" r="7" fill="#282522"/><circle cx="580" cy="496" r="7" fill="#282522"/>
+  <text x="640" y="690" text-anchor="middle" fill="#433d36" font-family="Georgia,serif" font-size="38">GPT-Terra 6.1 · Low</text>
+  <text x="640" y="742" text-anchor="middle" fill="#70665c" font-family="system-ui,sans-serif" font-size="22">Screenshot folgt nach der Browserprüfung</text>
+</svg>

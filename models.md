@@ -10,6 +10,7 @@
 |Opus 5.5|medium|1M|48|2.45||
 |GPT-Luna 6|max|256k|28|0.15||
 |GPT-Terra 6.1|medium|475k|38|0.17||
+|GPT-Terra 6.1|low|475k|29|0.07||
 |GPT-Terra 6.1|max|475k|51|0.96||
 |GPT-Sol 6.2|max|475k|57|1.01||
 |GPT-Sol 6.2|medium|475k|52|0.41||

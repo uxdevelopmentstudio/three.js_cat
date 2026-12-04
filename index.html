@@ -70,6 +70,26 @@
       font-weight: 650;
       white-space: nowrap;
     }
+    .sortbar {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 10px;
+      margin: 22px 2px 0;
+      color: var(--muted);
+      font-size: 13px;
+    }
+    .sortbar label { font-weight: 650; }
+    .sortbar select {
+      min-height: 40px;
+      padding: 0 34px 0 12px;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: var(--card);
+      color: var(--ink);
+      font: inherit;
+    }
+    .sortbar select:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
     .grid {
       display: grid;
       grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -164,6 +184,8 @@
       .hero { border-radius: 18px; }
       .card-body { padding: 15px; }
       h2 { min-height: 0; }
+      .sortbar { align-items: stretch; flex-direction: column; }
+      .sortbar select { width: 100%; }
     }
     @media (prefers-reduced-motion: reduce) {
       *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; }
@@ -178,8 +200,17 @@
         <h1>Küchenkatzen im Modellvergleich</h1>
         <p class="intro">Vergleiche die gerenderten Testseiten. Klicke auf eine Vorschau, um die zugehörige interaktive index.html in einem neuen Tab zu öffnen.</p>
       </div>
-      <div class="count">20 Testseiten</div>
+      <div class="count">21 Testseiten</div>
     </header>
+    <div class="sortbar">
+      <label for="sort-order">Sortieren nach</label>
+      <select id="sort-order" aria-label="Testseiten sortieren">
+        <option value="model-asc">Modell A–Z</option>
+        <option value="model-desc">Modell Z–A</option>
+        <option value="reasoning-asc">Reasoning: Low bis Max</option>
+        <option value="reasoning-desc">Reasoning: Max bis Low</option>
+      </select>
+    </div>
     <section class="grid" aria-label="Testseiten nach Modell und Reasoning"><article class="card">
   <a class="preview" href="./katze/CLAUDE-HAIKU-5.5-MAX_AI37_0.41/index.html" target="_blank" rel="noopener noreferrer" aria-label="Testseite Claude Haiku 5.5 öffnen">
     <img src="./previews/claude-haiku-5-5-max-ai37-0-41.jpg" alt="Screenshot der Testseite für Claude Haiku 5.5" loading="eager">
@@ -363,6 +394,20 @@
   </div>
 </article>
 <article class="card">
+  <a class="preview" href="./katze/GPT-TERRA-6.1-LOW/index.html" target="_blank" rel="noopener noreferrer" aria-label="Testseite GPT-Terra 6.1 Low öffnen">
+    <img src="./previews/gpt-terra-6-1-low-pending.svg" alt="Vorschau GPT-Terra 6.1 Low; Screenshot steht wegen Browserblockierung noch aus" loading="lazy">
+    <span>Testseite öffnen <span aria-hidden="true">↗</span></span>
+  </a>
+  <div class="card-body">
+    <h2>GPT-Terra 6.1</h2>
+    <dl class="metrics">
+      <div><dt>Reasoning</dt><dd>Low</dd></div>
+      <div><dt>AI Index</dt><dd>29</dd></div>
+      <div><dt>Kosten</dt><dd>0.07</dd></div>
+    </dl>
+  </div>
+</article>
+<article class="card">
   <a class="preview" href="./katze/MIMO-V2.6-FLASH-FREE_AI27_0.13/index.html" target="_blank" rel="noopener noreferrer" aria-label="Testseite MIMO V2.6 Flash Free öffnen">
     <img src="./previews/mimo-v2-6-flash-free-ai27-0-13.jpg" alt="Screenshot der Testseite für MIMO V2.6 Flash Free" loading="lazy">
     <span>Testseite öffnen <span aria-hidden="true">↗</span></span>
@@ -462,5 +507,38 @@
 </article></section>
     <p class="source">AI Index, Reasoning und Kosten stammen aus der Modellübersicht. Ein Gedankenstrich bedeutet, dass dort kein Wert angegeben ist.</p>
   </main>
+  <script>
+    const gallery = document.querySelector('.grid');
+    const cards = [...gallery.querySelectorAll('.card')];
+    const reasoningOrder = ['low', 'medium', 'high', 'max'];
+    const sortCards = () => {
+      const [key, direction] = document.querySelector('#sort-order').value.split('-');
+      const multiplier = direction === 'desc' ? -1 : 1;
+      cards.sort((a, b) => {
+        const modelA = a.querySelector('h2').textContent.trim();
+        const modelB = b.querySelector('h2').textContent.trim();
+        const valueA = a.querySelector('.metrics div:first-child dd').textContent.trim().toLowerCase();
+        const valueB = b.querySelector('.metrics div:first-child dd').textContent.trim().toLowerCase();
+        const indexA = reasoningOrder.indexOf(valueA);
+        const indexB = reasoningOrder.indexOf(valueB);
+        const byReasoning = () => {
+          if (indexA < 0 || indexB < 0) {
+            if (indexA < 0 && indexB < 0) return 0;
+            return indexA < 0 ? 1 : -1;
+          }
+          return (indexA - indexB) * multiplier;
+        };
+        const byModel = modelA.localeCompare(modelB, 'de') * multiplier;
+        if (key === 'model') return byModel || byReasoning();
+        if (indexA < 0 || indexB < 0) {
+          if (indexA < 0 && indexB < 0) return modelA.localeCompare(modelB, 'de');
+          return indexA < 0 ? 1 : -1;
+        }
+        return (indexA - indexB) * multiplier || byModel;
+      });
+      cards.forEach(card => gallery.append(card));
+    };
+    document.querySelector('#sort-order').addEventListener('change', sortCards);
+  </script>
 </body>
 </html>
