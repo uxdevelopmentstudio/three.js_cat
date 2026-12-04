@@ -90,6 +90,28 @@
       font: inherit;
     }
     .sortbar select:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+    .brief {
+      margin: 20px 2px 0;
+      border: 1px solid var(--line);
+      border-radius: 15px;
+      background: var(--card);
+    }
+    .brief summary {
+      padding: 15px 18px;
+      color: var(--ink);
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .brief-body {
+      padding: 0 20px 18px;
+      color: var(--muted);
+      font-size: 14px;
+      line-height: 1.6;
+    }
+    .brief-body p { margin: 0 0 8px; }
+    .brief-body ul { margin: 0; padding-left: 21px; }
+    .brief-body li + li { margin-top: 6px; }
     .grid {
       display: grid;
       grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -202,6 +224,20 @@
       </div>
       <div class="count">21 Testseiten</div>
     </header>
+    <details class="brief">
+      <summary>Aufgabenstellung aus job.md</summary>
+      <div class="brief-body">
+        <p>Dies ist der Auftrag für den Agenten:</p>
+        <ul>
+          <li>Bestehende Ordner dürfen nicht gelesen, ausgewertet oder geändert werden.</li>
+          <li>Erstelle eine süße, realistische Katze in Three.js, die sich in einer realistischen Küche bewegt.</li>
+          <li>Bei einem Klick soll die Katze zum User kommen und dort fünf Sekunden bleiben. Anschließend bewegt sie sich wieder frei im Raum und interagiert mit Gegenständen in der Küche; die Gegenstände kannst du frei auswählen.</li>
+          <li>Speichere das Ergebnis in einem neuen Ordner. Der Ordnername soll das LLM-Modell und den Reasoning-Aufwand enthalten, zum Beispiel GPT-LUNA-6.2-MAX.</li>
+          <li>Die Katze soll sich direkt über die Datei index.html ohne Server starten lassen.</li>
+          <li>Bewerte im Browser, ob die Aufgabe erfüllt ist. Verwende dafür einen internen Browser, den installierten Browser oder Playwright. Starte zum Abschluss die index.html im Browser.</li>
+        </ul>
+      </div>
+    </details>
     <div class="sortbar">
       <label for="sort-order">Sortieren nach</label>
       <select id="sort-order" aria-label="Testseiten sortieren">
