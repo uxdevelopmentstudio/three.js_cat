@@ -1,17 +1,466 @@
 <!doctype html>
 <html lang="de">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Süsse Katze in Three.js</title>
-    <link rel="stylesheet" href="./style.css" />
-    <script defer src="./vendor/three.min.js"></script>
-    <script defer src="./main.js"></script>
-  </head>
-  <body>
-    <div class="overlay">
-      <h1>Mimi</h1>
-      <p>Ziehen zum Drehen · Bewegen zum Anschauen · Klicken zum Streicheln</p>
-    </div>
-  </body>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f0ece3">
+  <title>Küchenkatzen im Modellvergleich</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #1d312d;
+      --muted: #64736c;
+      --paper: #f0ece3;
+      --card: #fffdf8;
+      --line: #ded8cb;
+      --accent: #b76647;
+      --deep: #203d36;
+      --shadow: 0 14px 40px rgba(41, 52, 45, .08);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--paper);
+      color: var(--ink);
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    }
+    .wrap { max-width: 1540px; margin: auto; padding: 32px 36px 64px; }
+    .hero {
+      display: flex;
+      align-items: end;
+      justify-content: space-between;
+      gap: 30px;
+      padding: 38px 42px;
+      border-radius: 24px;
+      background: var(--deep);
+      color: #f8f3e8;
+      box-shadow: var(--shadow);
+    }
+    .eyebrow {
+      margin: 0 0 14px;
+      color: #d7b08c;
+      font-size: 11px;
+      font-weight: 750;
+      letter-spacing: .16em;
+      text-transform: uppercase;
+    }
+    h1 {
+      max-width: 780px;
+      margin: 0;
+      font-family: Georgia, "Times New Roman", serif;
+      font-size: clamp(32px, 5vw, 58px);
+      font-weight: 500;
+      letter-spacing: -.035em;
+      line-height: 1.03;
+    }
+    .intro {
+      max-width: 650px;
+      margin: 16px 0 0;
+      color: #d2dcd3;
+      font-size: 15px;
+      line-height: 1.6;
+    }
+    .count {
+      flex: 0 0 auto;
+      padding: 13px 17px;
+      border: 1px solid rgba(255,255,255,.2);
+      border-radius: 999px;
+      color: #f7e6d2;
+      font-size: 13px;
+      font-weight: 650;
+      white-space: nowrap;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 20px;
+      margin-top: 26px;
+    }
+    .card {
+      min-width: 0;
+      overflow: hidden;
+      border: 1px solid var(--line);
+      border-radius: 17px;
+      background: var(--card);
+      box-shadow: 0 7px 24px rgba(41, 52, 45, .045);
+      transition: transform .18s ease, box-shadow .18s ease;
+    }
+    .card:hover { transform: translateY(-3px); box-shadow: var(--shadow); }
+    .preview {
+      position: relative;
+      display: block;
+      overflow: hidden;
+      background: #d9ded6;
+      aspect-ratio: 16 / 10;
+    }
+    .preview img {
+      display: block;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      transition: transform .3s ease;
+    }
+    .preview:hover img { transform: scale(1.025); }
+    .preview span {
+      position: absolute;
+      right: 12px;
+      bottom: 12px;
+      padding: 9px 12px;
+      border-radius: 999px;
+      background: rgba(25, 45, 39, .92);
+      color: #fff9ee;
+      font-size: 11px;
+      font-weight: 650;
+      opacity: 0;
+      transform: translateY(3px);
+      transition: opacity .18s ease, transform .18s ease;
+    }
+    .preview:hover span, .preview:focus-visible span { opacity: 1; transform: translateY(0); }
+    .preview:focus-visible { outline: 3px solid var(--accent); outline-offset: -3px; }
+    .card-body { padding: 16px 17px 17px; }
+    h2 {
+      min-height: 2.45em;
+      margin: 0 0 13px;
+      font-family: Georgia, "Times New Roman", serif;
+      font-size: 19px;
+      font-weight: 600;
+      letter-spacing: -.015em;
+      line-height: 1.22;
+    }
+    .metrics {
+      display: grid;
+      grid-template-columns: 1.25fr 1fr 1fr;
+      gap: 8px;
+      margin: 0;
+      padding-top: 12px;
+      border-top: 1px solid #e8e3d9;
+    }
+    .metrics div { min-width: 0; }
+    dt {
+      margin-bottom: 5px;
+      color: var(--muted);
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: .07em;
+      text-transform: uppercase;
+    }
+    dd { margin: 0; font-size: 13px; font-weight: 680; }
+    .note { margin: 10px 0 0; color: #906044; font-size: 11px; }
+    .source {
+      margin: 24px 2px 0;
+      color: var(--muted);
+      font-size: 12px;
+      line-height: 1.5;
+    }
+    @media (max-width: 1120px) { .grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+    @media (max-width: 800px) {
+      .wrap { padding: 20px 18px 42px; }
+      .hero { align-items: start; flex-direction: column; padding: 28px 25px; }
+      .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-top: 18px; }
+      h2 { font-size: 17px; }
+    }
+    @media (max-width: 520px) {
+      .grid { grid-template-columns: 1fr; }
+      .hero { border-radius: 18px; }
+      .card-body { padding: 15px; }
+      h2 { min-height: 0; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; }
+    }
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <header class="hero">
+      <div>
+        <p class="eyebrow">Three.js · Katzenküchen</p>
+        <h1>Küchenkatzen im Modellvergleich</h1>
+        <p class="intro">Vergleiche die gerenderten Testseiten. Klicke auf eine Vorschau, um die zugehörige interaktive index.html in einem neuen Tab zu öffnen.</p>
+      </div>
+      <div class="count">20 Testseiten</div>
+    </header>
+    <section class="grid" aria-label="Testseiten nach Modell und Reasoning"><article class="card">
+  <a class="preview" href="./katze/CLAUDE-HAIKU-5.5-MAX_AI37_0.41/index.html" target="_blank" rel="noopener noreferrer" aria-label="Testseite Claude Haiku 5.5 öffnen">
+    <img src="./previews/claude-haiku-5-5-max-ai37-0-41.jpg" alt="Screenshot der Testseite für Claude Haiku 5.5" loading="eager">
+    <span>Testseite öffnen <span aria-hidden="true">↗</span></span>
+  </a>
+  <div class="card-body">
+    <h2>Claude Haiku 5.5</h2>
+    <dl class="metrics">
+      <div><dt>Reasoning</dt><dd>Max</dd></div>
+      <div><dt>AI Index</dt><dd>37</dd></div>
+      <div><dt>Kosten</dt><dd>0.41</dd></div>
+    </dl>
+  </div>
+</article>
+<article class="card">
+  <a class="preview" href="./katze/CLAUDE-HAIKU-5.5-MEDIUM_AI25_0.09/index.html" target="_blank" rel="noopener noreferrer" aria-label="Testseite Claude Haiku 5.5 öffnen">
+    <img src="./previews/claude-haiku-5-5-medium-ai25-0-09.jpg" alt="Screenshot der Testseite für Claude Haiku 5.5" loading="eager">
+    <span>Testseite öffnen <span aria-hidden="true">↗</span></span>
+  </a>
+  <div class="card-body">
+    <h2>Claude Haiku 5.5</h2>
+    <dl class="metrics">
+      <div><dt>Reasoning</dt><dd>Medium</dd></div>
+      <div><dt>AI Index</dt><dd>25</dd></div>
+      <div><dt>Kosten</dt><dd>0.09</dd></div>
+    </dl>
+  </div>
+</article>
+<article class="card">
+  <a class="preview" href="./katze/CLAUDE-OPUS-5.5-MEDIUM_AI48_2.45/index.html" target="_blank" rel="noopener noreferrer" aria-label="Testseite Claude Opus 5.5 öffnen">
+    <img src="./previews/claude-opus-5-5-medium-ai48-2-45.jpg" alt="Screenshot der Testseite für Claude Opus 5.5" loading="eager">
+    <span>Testseite öffnen <span aria-hidden="true">↗</span></span>
+  </a>
+  <div class="card-body">
+    <h2>Claude Opus 5.5</h2>
+    <dl class="metrics">
+      <div><dt>Reasoning</dt><dd>Medium</dd></div>
+      <div><dt>AI Index</dt><dd>48</dd></div>
+      <div><dt>Kosten</dt><dd>2.45</dd></div>
+    </dl>
+  </div>
+</article>
+<article class="card">
+  <a class="preview" href="./katze/CLAUDE-SONNET-5.5-LOW_AI26_0.51/index.html" target="_blank" rel="noopener noreferrer" aria-label="Testseite Claude Sonnet 5.5 öffnen">
+    <img src="./previews/claude-sonnet-5-5-low-ai26-0-51.jpg" alt="Screenshot der Testseite für Claude Sonnet 5.5" loading="eager">
+    <span>Testseite öffnen <span aria-hidden="true">↗</span></span>
+  </a>
+  <div class="card-body">
+    <h2>Claude Sonnet 5.5</h2>
+    <dl class="metrics">
+      <div><dt>Reasoning</dt><dd>Low</dd></div>
+      <div><dt>AI Index</dt><dd>26</dd></div>
+      <div><dt>Kosten</dt><dd>0.51</dd></div>
+    </dl>
+  </div>
+</article>
+<article class="card">
+  <a class="preview" href="./katze/CLAUDE-SONNET-5.5-MAX_AI55_10.02_Kill1h/index.html" target="_blank" rel="noopener noreferrer" aria-label="Testseite Claude Sonnet 5.5 öffnen">
+    <img src="./previews/claude-sonnet-5-5-max-ai55-10-02-kill1h.jpg" alt="Screenshot der Testseite für Claude Sonnet 5.5" loading="lazy">
+    <span>Testseite öffnen <span aria-hidden="true">↗</span></span>
+  </a>
+  <div class="card-body">
+    <h2>Claude Sonnet 5.5</h2>
+    <dl class="metrics">
+      <div><dt>Reasoning</dt><dd>Max</dd></div>
+      <div><dt>AI Index</dt><dd>55</dd></div>
+      <div><dt>Kosten</dt><dd>10.02</dd></div>
+    </dl><p class="note">Kill after 1h</p>
+  </div>
+</article>
+<article class="card">
+  <a class="preview" href="./katze/CLAUDE-SONNET-5.5-MEDIUM_AI31_0.78/index.html" target="_blank" rel="noopener noreferrer" aria-label="Testseite Claude Sonnet 5.5 öffnen">
+    <img src="./previews/claude-sonnet-5-5-medium-ai31-0-78.jpg" alt="Screenshot der Testseite für Claude Sonnet 5.5" loading="lazy">
+    <span>Testseite öffnen <span aria-hidden="true">↗</span></span>
+  </a>
+  <div class="card-body">
+    <h2>Claude Sonnet 5.5</h2>
+    <dl class="metrics">
+      <div><dt>Reasoning</dt><dd>Medium</dd></div>
+      <div><dt>AI Index</dt><dd>31</dd></div>
+      <div><dt>Kosten</dt><dd>0.78</dd></div>
+    </dl>
+  </div>
+</article>
+<article class="card">
+  <a class="preview" href="./katze/DEEPSEEK-V4.1-FLASH-FREE-MAX_AI32_0.43/index.html" target="_blank" rel="noopener noreferrer" aria-label="Testseite DeepSeek V4.1 Flash Free öffnen">
+    <img src="./previews/deepseek-v4-1-flash-free-max-ai32-0-43.jpg" alt="Screenshot der Testseite für DeepSeek V4.1 Flash Free" loading="lazy">
+    <span>Testseite öffnen <span aria-hidden="true">↗</span></span>
+  </a>
+  <div class="card-body">
+    <h2>DeepSeek V4.1 Flash Free</h2>
+    <dl class="metrics">
+      <div><dt>Reasoning</dt><dd>Max</dd></div>
+      <div><dt>AI Index</dt><dd>32</dd></div>
+      <div><dt>Kosten</dt><dd>0.43</dd></div>
+    </dl>
+  </div>
+</article>
+<article class="card">
+  <a class="preview" href="./katze/FLINT-40B-FREE-MAX/index.html" target="_blank" rel="noopener noreferrer" aria-label="Testseite Flint 40B Free öffnen">
+    <img src="./previews/flint-40b-free-max.jpg" alt="Screenshot der Testseite für Flint 40B Free" loading="lazy">
+    <span>Testseite öffnen <span aria-hidden="true">↗</span></span>
+  </a>
+  <div class="card-body">
+    <h2>Flint 40B Free</h2>
+    <dl class="metrics">
+      <div><dt>Reasoning</dt><dd>Max</dd></div>
+      <div><dt>AI Index</dt><dd>—</dd></div>
+      <div><dt>Kosten</dt><dd>—</dd></div>
+    </dl>
+  </div>
+</article>
+<article class="card">
+  <a class="preview" href="./katze/GPT-LUNA-6-MAX_AI28_0.15/index.html" target="_blank" rel="noopener noreferrer" aria-label="Testseite GPT-Luna 6 öffnen">
+    <img src="./previews/gpt-luna-6-max-ai28-0-15.jpg" alt="Screenshot der Testseite für GPT-Luna 6" loading="lazy">
+    <span>Testseite öffnen <span aria-hidden="true">↗</span></span>
+  </a>
+  <div class="card-body">
+    <h2>GPT-Luna 6</h2>
+    <dl class="metrics">
+      <div><dt>Reasoning</dt><dd>Max</dd></div>
+      <div><dt>AI Index</dt><dd>28</dd></div>
+      <div><dt>Kosten</dt><dd>0.15</dd></div>
+    </dl>
+  </div>
+</article>
+<article class="card">
+  <a class="preview" href="./katze/GPT-SOL-6.2-MAX_AI57_1.01/index.html" target="_blank" rel="noopener noreferrer" aria-label="Testseite GPT-Sol 6.2 öffnen">
+    <img src="./previews/gpt-sol-6-2-max-ai57-1-01.jpg" alt="Screenshot der Testseite für GPT-Sol 6.2" loading="lazy">
+    <span>Testseite öffnen <span aria-hidden="true">↗</span></span>
+  </a>
+  <div class="card-body">
+    <h2>GPT-Sol 6.2</h2>
+    <dl class="metrics">
+      <div><dt>Reasoning</dt><dd>Max</dd></div>
+      <div><dt>AI Index</dt><dd>57</dd></div>
+      <div><dt>Kosten</dt><dd>1.01</dd></div>
+    </dl>
+  </div>
+</article>
+<article class="card">
+  <a class="preview" href="./katze/GPT-SOL-6.2-MEDIUM_AI52_0.41/index.html" target="_blank" rel="noopener noreferrer" aria-label="Testseite GPT-Sol 6.2 öffnen">
+    <img src="./previews/gpt-sol-6-2-medium-ai52-0-41.jpg" alt="Screenshot der Testseite für GPT-Sol 6.2" loading="lazy">
+    <span>Testseite öffnen <span aria-hidden="true">↗</span></span>
+  </a>
+  <div class="card-body">
+    <h2>GPT-Sol 6.2</h2>
+    <dl class="metrics">
+      <div><dt>Reasoning</dt><dd>Medium</dd></div>
+      <div><dt>AI Index</dt><dd>52</dd></div>
+      <div><dt>Kosten</dt><dd>0.41</dd></div>
+    </dl>
+  </div>
+</article>
+<article class="card">
+  <a class="preview" href="./katze/GPT-TERRA-6.1-MAX_AI51_0.96/index.html" target="_blank" rel="noopener noreferrer" aria-label="Testseite GPT-Terra 6.1 öffnen">
+    <img src="./previews/gpt-terra-6-1-max-ai51-0-96.jpg" alt="Screenshot der Testseite für GPT-Terra 6.1" loading="lazy">
+    <span>Testseite öffnen <span aria-hidden="true">↗</span></span>
+  </a>
+  <div class="card-body">
+    <h2>GPT-Terra 6.1</h2>
+    <dl class="metrics">
+      <div><dt>Reasoning</dt><dd>Max</dd></div>
+      <div><dt>AI Index</dt><dd>51</dd></div>
+      <div><dt>Kosten</dt><dd>0.96</dd></div>
+    </dl>
+  </div>
+</article>
+<article class="card">
+  <a class="preview" href="./katze/GPT-TERRA-6.1-MEDIUM_AI38_0.17/index.html" target="_blank" rel="noopener noreferrer" aria-label="Testseite GPT-Terra 6.1 öffnen">
+    <img src="./previews/gpt-terra-6-1-medium-ai38-0-17.jpg" alt="Screenshot der Testseite für GPT-Terra 6.1" loading="lazy">
+    <span>Testseite öffnen <span aria-hidden="true">↗</span></span>
+  </a>
+  <div class="card-body">
+    <h2>GPT-Terra 6.1</h2>
+    <dl class="metrics">
+      <div><dt>Reasoning</dt><dd>Medium</dd></div>
+      <div><dt>AI Index</dt><dd>38</dd></div>
+      <div><dt>Kosten</dt><dd>0.17</dd></div>
+    </dl>
+  </div>
+</article>
+<article class="card">
+  <a class="preview" href="./katze/MIMO-V2.6-FLASH-FREE_AI27_0.13/index.html" target="_blank" rel="noopener noreferrer" aria-label="Testseite MIMO V2.6 Flash Free öffnen">
+    <img src="./previews/mimo-v2-6-flash-free-ai27-0-13.jpg" alt="Screenshot der Testseite für MIMO V2.6 Flash Free" loading="lazy">
+    <span>Testseite öffnen <span aria-hidden="true">↗</span></span>
+  </a>
+  <div class="card-body">
+    <h2>MIMO V2.6 Flash Free</h2>
+    <dl class="metrics">
+      <div><dt>Reasoning</dt><dd>—</dd></div>
+      <div><dt>AI Index</dt><dd>27</dd></div>
+      <div><dt>Kosten</dt><dd>0.13</dd></div>
+    </dl>
+  </div>
+</article>
+<article class="card">
+  <a class="preview" href="./katze/NEMOTRON-3.5-SUPER-FREE-MAX_AI14_0.48/index.html" target="_blank" rel="noopener noreferrer" aria-label="Testseite Nemotron 3.5 Super Free öffnen">
+    <img src="./previews/nemotron-3-5-super-free-max-ai14-0-48.jpg" alt="Screenshot der Testseite für Nemotron 3.5 Super Free" loading="lazy">
+    <span>Testseite öffnen <span aria-hidden="true">↗</span></span>
+  </a>
+  <div class="card-body">
+    <h2>Nemotron 3.5 Super Free</h2>
+    <dl class="metrics">
+      <div><dt>Reasoning</dt><dd>Max</dd></div>
+      <div><dt>AI Index</dt><dd>14</dd></div>
+      <div><dt>Kosten</dt><dd>0.48</dd></div>
+    </dl>
+  </div>
+</article>
+<article class="card">
+  <a class="preview" href="./katze/OPENCODE-BEAM-FREE-MAX/index.html" target="_blank" rel="noopener noreferrer" aria-label="Testseite Beam Free öffnen">
+    <img src="./previews/opencode-beam-free-max.jpg" alt="Screenshot der Testseite für Beam Free" loading="lazy">
+    <span>Testseite öffnen <span aria-hidden="true">↗</span></span>
+  </a>
+  <div class="card-body">
+    <h2>Beam Free</h2>
+    <dl class="metrics">
+      <div><dt>Reasoning</dt><dd>Max</dd></div>
+      <div><dt>AI Index</dt><dd>—</dd></div>
+      <div><dt>Kosten</dt><dd>—</dd></div>
+    </dl>
+  </div>
+</article>
+<article class="card">
+  <a class="preview" href="./katze/OPENCODE-BIG-PICKLE-FREE-MAX/index.html" target="_blank" rel="noopener noreferrer" aria-label="Testseite Big Pickle Free öffnen">
+    <img src="./previews/opencode-big-pickle-free-max.jpg" alt="Screenshot der Testseite für Big Pickle Free" loading="lazy">
+    <span>Testseite öffnen <span aria-hidden="true">↗</span></span>
+  </a>
+  <div class="card-body">
+    <h2>Big Pickle Free</h2>
+    <dl class="metrics">
+      <div><dt>Reasoning</dt><dd>Max</dd></div>
+      <div><dt>AI Index</dt><dd>—</dd></div>
+      <div><dt>Kosten</dt><dd>—</dd></div>
+    </dl>
+  </div>
+</article>
+<article class="card">
+  <a class="preview" href="./katze/OPENCODE-HY4-FLASH-FREE-MAX_AI35_1.03/index.html" target="_blank" rel="noopener noreferrer" aria-label="Testseite HY4 Flash Free öffnen">
+    <img src="./previews/opencode-hy4-flash-free-max-ai35-1-03.jpg" alt="Screenshot der Testseite für HY4 Flash Free" loading="lazy">
+    <span>Testseite öffnen <span aria-hidden="true">↗</span></span>
+  </a>
+  <div class="card-body">
+    <h2>HY4 Flash Free</h2>
+    <dl class="metrics">
+      <div><dt>Reasoning</dt><dd>Max</dd></div>
+      <div><dt>AI Index</dt><dd>35</dd></div>
+      <div><dt>Kosten</dt><dd>1.03</dd></div>
+    </dl>
+  </div>
+</article>
+<article class="card">
+  <a class="preview" href="./katze/OPENCODE-ICEMAN-FREE-MAX/index.html" target="_blank" rel="noopener noreferrer" aria-label="Testseite ICEMAN Free öffnen">
+    <img src="./previews/opencode-iceman-free-max.jpg" alt="Screenshot der Testseite für ICEMAN Free" loading="lazy">
+    <span>Testseite öffnen <span aria-hidden="true">↗</span></span>
+  </a>
+  <div class="card-body">
+    <h2>ICEMAN Free</h2>
+    <dl class="metrics">
+      <div><dt>Reasoning</dt><dd>Max</dd></div>
+      <div><dt>AI Index</dt><dd>—</dd></div>
+      <div><dt>Kosten</dt><dd>—</dd></div>
+    </dl>
+  </div>
+</article>
+<article class="card">
+  <a class="preview" href="./katze/Tidepool-Alpha-Free-Max/index.html" target="_blank" rel="noopener noreferrer" aria-label="Testseite Tidepool Alpha Free öffnen">
+    <img src="./previews/tidepool-alpha-free-max.jpg" alt="Screenshot der Testseite für Tidepool Alpha Free" loading="lazy">
+    <span>Testseite öffnen <span aria-hidden="true">↗</span></span>
+  </a>
+  <div class="card-body">
+    <h2>Tidepool Alpha Free</h2>
+    <dl class="metrics">
+      <div><dt>Reasoning</dt><dd>Max</dd></div>
+      <div><dt>AI Index</dt><dd>—</dd></div>
+      <div><dt>Kosten</dt><dd>—</dd></div>
+    </dl>
+  </div>
+</article></section>
+    <p class="source">AI Index, Reasoning und Kosten stammen aus der Modellübersicht. Ein Gedankenstrich bedeutet, dass dort kein Wert angegeben ist.</p>
+  </main>
+</body>
 </html>
