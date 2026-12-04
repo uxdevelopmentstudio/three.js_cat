@@ -1,0 +1,635 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Süsse Katze in der Küche</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #d8c9a8; font-family: system-ui, sans-serif; }
+  #info { position: fixed; left: 14px; bottom: 14px; color: #fff; background: rgba(0,0,0,0.6); padding: 9px 12px; border-radius: 8px; font-size: 13px; pointer-events: none; z-index: 10; max-width: 420px; }
+  canvas { display: block; }
+</style>
+</head>
+<body>
+<div id="info">Klick auf den Boden &ndash; die Katze kommt zu dir, bleibt 5 Sekunden, dann läuft sie wieder umher und spielt.</div>
+<script src="three.min.js"></script>
+<script>
+"use strict";
+
+THREE.ColorManagement.legacyMode = false;
+
+// ---------- scene / camera / renderer ----------
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xe8dcc4);
+scene.fog = new THREE.Fog(0xe8dcc4, 14, 30);
+
+const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 100);
+const cameraTarget = new THREE.Vector3(0, 1.0, 0);
+const orbit = { yaw: 0.0, pitch: 0.45, radius: 13.0 };
+function updateCamera() {
+  const h = Math.cos(orbit.pitch) * orbit.radius;
+  camera.position.set(
+    cameraTarget.x + Math.sin(orbit.yaw) * h,
+    cameraTarget.y + Math.sin(orbit.pitch) * orbit.radius,
+    cameraTarget.z + Math.cos(orbit.yaw) * h
+  );
+  camera.lookAt(cameraTarget);
+}
+updateCamera();
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+renderer.outputEncoding = THREE.sRGBEncoding;
+document.body.appendChild(renderer.domElement);
+
+// ---------- lights ----------
+scene.add(new THREE.HemisphereLight(0xfff1e0, 0xb8a88a, 0.75));
+const sun = new THREE.DirectionalLight(0xfff5e8, 1.35);
+sun.position.set(6, 9, 4);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.camera.left = -8; sun.shadow.camera.right = 8;
+sun.shadow.camera.top = 8; sun.shadow.camera.bottom = -8;
+sun.shadow.bias = -0.0004;
+scene.add(sun);
+const fill = new THREE.DirectionalLight(0xffe0c8, 0.35);
+fill.position.set(-4, 5, -3);
+scene.add(fill);
+const lamp = new THREE.PointLight(0xffd9a8, 0.9, 12);
+lamp.position.set(0, 2.6, 0);
+scene.add(lamp);
+
+// ---------- helpers ----------
+const std = (color, rough = 0.8, metal = 0, extra = {}) =>
+  new THREE.MeshStandardMaterial(Object.assign({ color, roughness: rough, metalness: metal }, extra));
+
+function addMesh(geom, mat, parent, pos, rot, scale) {
+  const m = new THREE.Mesh(geom, mat);
+  if (pos) m.position.set(...pos);
+  if (rot) m.rotation.set(...rot);
+  if (scale) m.scale.set(...scale);
+  m.castShadow = true;
+  m.receiveShadow = true;
+  (parent || scene).add(m);
+  return m;
+}
+const box = (w,h,d,mat,parent,pos,rot) => addMesh(new THREE.BoxGeometry(w,h,d), mat, parent, pos, rot);
+const cyl = (rt,rb,h,seg,mat,parent,pos,rot) => addMesh(new THREE.CylinderGeometry(rt,rb,h,seg), mat, parent, pos, rot);
+const sph = (r,mat,parent,pos,scale) => addMesh(new THREE.SphereGeometry(r,24,18), mat, parent, pos, null, scale);
+
+// ---------- materials ----------
+const mat = {
+  floor: std(0xd9c7a8, 0.9),
+  wall: std(0xf0e6d2, 0.95),
+  ceil: std(0xffffff, 0.9),
+  wood: std(0x8a5a32, 0.7),
+  woodLight: std(0xb07a4a, 0.7),
+  counter: std(0xe2d8c4, 0.6),
+  metal: std(0x888888, 0.4, 0.6),
+  steel: std(0xc0c0c0, 0.3, 0.8),
+  glass: std(0xa8d4e8, 0.2, 0.1, { transparent: true, opacity: 0.45 }),
+  white: std(0xffffff, 0.8),
+  black: std(0x222222, 0.6),
+  green: std(0x4f7a3a, 0.8),
+  red: std(0xc0392b, 0.7),
+  blue: std(0x3a6ea5, 0.7),
+  fur: std(0xf2b06b, 0.9),
+  furLight: std(0xfff0d8, 0.9),
+  furDark: std(0xd98b4a, 0.9),
+  stripe: std(0xb86a2a, 0.9),
+  pink: std(0xff8ba7, 0.7),
+  pinkSoft: std(0xffc2cf, 0.9),
+  dark: std(0x3a2a2a, 0.5),
+  iris: std(0x7a5230, 0.4),
+  gold: std(0xffd34e, 0.3, 0.6),
+  whisker: new THREE.MeshBasicMaterial({ color: 0xfffaf5 }),
+  rug: std(0xc9a87a, 0.9),
+  plant: std(0x3d6b3a, 0.8),
+  pot: std(0xb85a3a, 0.8),
+};
+
+// ---------- room ----------
+const W = 10, D = 8, H = 3;
+// floor
+const floor = addMesh(new THREE.PlaneGeometry(W, D), mat.floor, scene, [0,0,0], [-Math.PI/2,0,0]);
+floor.receiveShadow = true; floor.castShadow = false;
+// ceiling
+const ceiling = addMesh(new THREE.PlaneGeometry(W, D), mat.ceil, scene, [0,H,0], [Math.PI/2,0,0]);
+ceiling.receiveShadow = false; ceiling.castShadow = false;
+// walls
+box(W, H, 0.2, mat.wall, scene, [0, H/2, -D/2]); // back
+box(0.2, H, D, mat.wall, scene, [-W/2, H/2, 0]); // left
+box(0.2, H, D, mat.wall, scene, [W/2, H/2, 0]); // right
+// front half-wall / counter opening (low wall)
+box(W, 1.0, 0.2, mat.wall, scene, [0, 0.5, D/2]);
+
+// baseboard
+box(W, 0.12, 0.06, mat.wood, scene, [0, 0.06, -D/2+0.12]);
+box(0.06, 0.12, D, mat.wood, scene, [-W/2+0.06, 0.06, 0]);
+
+// window on left wall
+const win = addMesh(new THREE.PlaneGeometry(2.2, 1.5), mat.glass, scene, [-W/2+0.12, 1.7, 0], [0, Math.PI/2, 0]);
+const winFrame = box(0.08, 1.7, 2.4, mat.woodLight, scene, [-W/2+0.08, 1.7, 0]);
+winFrame.castShadow = false;
+
+// ---------- cabinets (back wall) ----------
+const cabY = 0.45, cabH = 0.9, cabD = 0.6;
+// base cabinets
+box(W-1, cabH, cabD, mat.wood, scene, [0, cabY, -D/2+0.35]);
+// doors segments
+for (let i = -4; i <= 4; i++) {
+  const d = box(0.95, 0.82, 0.02, mat.woodLight, scene, [i*1.0, cabY, -D/2+0.66]);
+  d.castShadow = false;
+}
+// countertop
+box(W-0.6, 0.06, cabD+0.08, mat.counter, scene, [0, cabH+0.03, -D/2+0.38]);
+// upper cabinets
+box(W-1, 0.7, 0.4, mat.wood, scene, [0, 2.15, -D/2+0.25]);
+for (let i = -4; i <= 4; i++) {
+  const d = box(0.95, 0.62, 0.02, mat.woodLight, scene, [i*1.0, 2.15, -D/2+0.46]);
+  d.castShadow = false;
+}
+// handles
+for (let i = -4; i <= 4; i++) {
+  box(0.12, 0.03, 0.04, mat.metal, scene, [i*1.0, cabY-0.05, -D/2+0.68]);
+  box(0.12, 0.03, 0.04, mat.metal, scene, [i*1.0, 2.15-0.05, -D/2+0.47]);
+}
+
+// sink (center back)
+const sink = box(1.1, 0.18, 0.5, mat.steel, scene, [0, 0.98, -D/2+0.38]);
+// faucet
+cyl(0.03, 0.03, 0.35, 12, mat.steel, scene, [0, 1.2, -D/2+0.2], [Math.PI/2,0,0]);
+cyl(0.025,0.025,0.25,12,mat.steel,scene,[0.12,1.32,-D/2+0.2],[0,0,Math.PI/4]);
+
+// stove (right back)
+const stove = box(1.2, 0.9, 0.6, mat.black, scene, [3.2, 0.45, -D/2+0.35]);
+for (let i=0;i<4;i++){
+  const x = 3.2 + (i%2===0?-0.3:0.3);
+  const z = -D/2+0.35 + (i<2?-0.15:0.15);
+  cyl(0.18,0.18,0.04,24,mat.steel,scene,[x,0.92,z]);
+}
+// knobs
+for (let i=0;i<4;i++){
+  cyl(0.04,0.04,0.06,12,mat.metal,scene,[2.7+i*0.35,0.7,-D/2+0.68],[Math.PI/2,0,0]);
+}
+// oven door handle
+box(0.8,0.04,0.06,mat.metal,scene,[3.2,0.55,-D/2+0.68]);
+
+// fridge (left back)
+box(0.9, 2.0, 0.75, mat.white, scene, [-4.0, 1.0, -D/2+0.4]);
+box(0.02, 1.9, 0.02, mat.metal, scene, [-3.55, 1.0, -D/2+0.78]);
+// fridge handle
+box(0.04, 0.5, 0.06, mat.metal, scene, [-3.58, 1.2, -D/2+0.79]);
+
+// ---------- table & chairs (front area) ----------
+const tableTop = box(2.2, 0.08, 1.2, mat.wood, scene, [0, 0.78, 2.0]);
+for (const [x,z] of [[-0.9,1.4],[0.9,1.4],[-0.9,2.6],[0.9,2.6]]) {
+  box(0.08, 0.78, 0.08, mat.wood, scene, [x, 0.39, z]);
+}
+// chairs
+function chair(x,z,ry) {
+  const g = new THREE.Group();
+  g.position.set(x,0,z);
+  g.rotation.y = ry;
+  scene.add(g);
+  box(0.45,0.06,0.45,mat.woodLight,g,[0,0.45,0]);
+  box(0.06,0.45,0.06,mat.woodLight,g,[-0.18,0.225,0.18]);
+  box(0.06,0.45,0.06,mat.woodLight,g,[0.18,0.225,0.18]);
+  box(0.06,0.45,0.06,mat.woodLight,g,[-0.18,0.225,-0.18]);
+  box(0.06,0.45,0.06,mat.woodLight,g,[0.18,0.225,-0.18]);
+  box(0.45,0.7,0.04,mat.woodLight,g,[0,0.8,-0.2]);
+  return g;
+}
+chair(-1.6, 1.2, 0.3);
+chair(1.6, 1.2, -0.3);
+chair(-1.6, 2.8, Math.PI-0.3);
+chair(1.6, 2.8, Math.PI+0.3);
+
+// ---------- rug ----------
+const rug = cyl(1.6, 1.7, 0.04, 48, mat.rug, scene, [0, 0.02, 0]);
+rug.castShadow = false;
+
+// ---------- cat bowl ----------
+const bowl = cyl(0.22, 0.28, 0.12, 24, mat.white, scene, [-1.3, 0.06, 1.0]);
+const food = cyl(0.18, 0.2, 0.05, 24, std(0xc97a3a,0.9), scene, [-1.3, 0.1, 1.0]);
+food.castShadow = false;
+
+// ---------- scratching post ----------
+const postBase = cyl(0.35, 0.4, 0.08, 24, mat.wood, scene, [4.0, 0.04, 2.4]);
+const post = cyl(0.08, 0.08, 1.1, 16, std(0xb08050,0.95), scene, [4.0, 0.6, 2.4]);
+const postTop = sph(0.12, mat.pink, scene, [4.0, 1.22, 2.4]);
+
+// ---------- toy ball ----------
+const toyBall = sph(0.12, mat.red, scene, [2.0, 0.12, 0.6]);
+toyBall.castShadow = true;
+
+// ---------- plant ----------
+const pot = cyl(0.22, 0.18, 0.35, 16, mat.pot, scene, [-4.4, 0.175, -2.6]);
+const plant = sph(0.35, mat.plant, scene, [-4.4, 0.62, -2.6], [1,0.8,1]);
+// leaves
+for (let i=0;i<5;i++){
+  const a = i*1.3;
+  sph(0.18, mat.plant, scene, [-4.4+Math.cos(a)*0.22, 0.55+Math.sin(i)*0.1, -2.6+Math.sin(a)*0.22]);
+}
+
+// ---------- trash can ----------
+const trash = cyl(0.25, 0.22, 0.5, 16, mat.metal, scene, [4.4, 0.25, -2.6]);
+
+// ---------- cat creation ----------
+function createCat() {
+  const cat = new THREE.Group();
+  cat.scale.setScalar(0.32);
+  // body
+  const body = sph(1.1, mat.fur, cat, [0, 1.45, 0], [1.05, 1.2, 0.85]);
+  sph(0.7, mat.furLight, cat, [0, 1.25, 0.6], [1, 1.15, 0.5]);
+  // head
+  const head = new THREE.Group();
+  head.position.set(0, 2.95, 0.12);
+  cat.add(head);
+  sph(1, mat.fur, head, [0,0,0], [1.06,0.95,0.9]);
+  // ears
+  const earShape = new THREE.Shape();
+  earShape.moveTo(-0.36, 0);
+  earShape.quadraticCurveTo(-0.36, 0.52, 0, 0.86);
+  earShape.quadraticCurveTo(0.36, 0.52, 0.36, 0);
+  earShape.quadraticCurveTo(0, -0.1, -0.36, 0);
+  const earGeom = new THREE.ExtrudeGeometry(earShape, { depth: 0.14, bevelEnabled: true, bevelThickness: 0.05, bevelSize: 0.05, bevelSegments: 3, curveSegments: 12 });
+  const innerEarGeom = new THREE.ExtrudeGeometry(earShape, { depth: 0.02, bevelEnabled: false, curveSegments: 12 });
+  const ears = [];
+  for (const side of [-1, 1]) {
+    const ear = new THREE.Group();
+    ear.position.set(side*0.58, 0.62, 0.3);
+    ear.rotation.z = -side*0.16;
+    head.add(ear);
+    const e = addMesh(earGeom, mat.fur, ear); 
+    const inner = addMesh(innerEarGeom, mat.pinkSoft, ear, [0,0.08,0.21]);
+    inner.scale.set(0.62,0.7,1);
+    ears.push(ear);
+  }
+  // eyes
+  const eyes = [];
+  for (const side of [-1, 1]) {
+    const g = new THREE.Group();
+    g.position.set(side*0.42, 0.13, 0.86);
+    head.add(g);
+    sph(0.34, mat.white, g, [0,0,0], [1,1.1,0.5]);
+    const iris = sph(0.25, mat.iris, g, [0,0,0.13], [1,1.05,0.45]);
+    const pupil = sph(0.17, mat.dark, g, [0,0,0.19], [0.78,1.05,0.4]);
+    const shine = sph(0.06, mat.white, g, [-0.07,0.09,0.24], [1,1,0.5]);
+    eyes.push({g, iris, pupil, shine});
+  }
+  // muzzle
+  sph(0.3, mat.furLight, head, [-0.22,-0.32,0.88], [1,0.78,0.6]);
+  sph(0.3, mat.furLight, head, [0.22,-0.32,0.88], [1,0.78,0.6]);
+  sph(0.12, mat.pink, head, [0,-0.22,1.12], [1.1,0.8,0.7]);
+  // mouth/nose lines
+  for (const side of [-1,1]) {
+    const curvePoints = [
+      [0,-0.29,1.17],[side*0.08,-0.42,1.13],[side*0.2,-0.46,1.07],[side*0.3,-0.39,1.02]
+    ];
+    const c = new THREE.CatmullRomCurve3(curvePoints.map(p=>new THREE.Vector3(...p)));
+    addMesh(new THREE.TubeGeometry(c,24,0.018,8,false), mat.dark, head);
+    sph(0.18, mat.pinkSoft, head, [side*0.72,-0.28,0.72], [1,0.6,0.3]);
+    for (let i=0;i<3;i++){
+      const y = -0.26 + (i-1)*0.11;
+      const c2 = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(side*0.32, y, 1.0),
+        new THREE.Vector3(side*0.8, y+0.03*(1-i), 0.9),
+        new THREE.Vector3(side*1.45, y+0.13*(1-i), 0.68),
+      ]);
+      addMesh(new THREE.TubeGeometry(c2,12,0.012,6,false), mat.whisker, head);
+    }
+  }
+  // stripes on head
+  for (const points of [
+    [[0,0.82,0.5],[0,0.68,0.64],[0,0.55,0.73]],
+    [[-0.26,0.7,0.57],[-0.29,0.58,0.68],[-0.32,0.48,0.74]],
+    [[0.26,0.7,0.57],[0.29,0.58,0.68],[0.32,0.48,0.74]],
+  ]) {
+    const c = new THREE.CatmullRomCurve3(points.map(p=>new THREE.Vector3(...p)));
+    addMesh(new THREE.TubeGeometry(c,12,0.03,8,false), mat.stripe, head);
+  }
+  // legs (articulated)
+  const legPivots = [];
+  const legPositions = [
+    [-0.55, 1.0, 0.55], // front left
+    [0.55, 1.0, 0.55],  // front right
+    [-0.55, 1.0, -0.45], // back left
+    [0.55, 1.0, -0.45],  // back right
+  ];
+  for (const [x,y,z] of legPositions) {
+    const pivot = new THREE.Group();
+    pivot.position.set(x,y,z);
+    cat.add(pivot);
+    // upper leg
+    const upper = cyl(0.16, 0.14, 0.55, 12, mat.fur, pivot, [0,-0.275,0]);
+    upper.castShadow = true;
+    // lower leg
+    const lower = new THREE.Group();
+    lower.position.set(0, -0.55, 0);
+    pivot.add(lower);
+    const low = cyl(0.13, 0.11, 0.45, 12, mat.furLight, lower, [0,-0.225,0]);
+    low.castShadow = true;
+    // paw
+    sph(0.16, mat.furLight, lower, [0,-0.5,0.05], [1.1,0.7,1.3]);
+    legPivots.push({pivot, lower});
+  }
+  // tail
+  const tail = new THREE.Group();
+  tail.position.set(0.85, 0.95, -0.32);
+  cat.add(tail);
+  const tailCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0,0,0),
+    new THREE.Vector3(0.55,-0.18,0.05),
+    new THREE.Vector3(1.15,0.2,0.1),
+    new THREE.Vector3(1.5,1.05,0.1),
+    new THREE.Vector3(1.25,1.75,0.15),
+  ]);
+  addMesh(new THREE.TubeGeometry(tailCurve,48,0.17,12,false), mat.fur, tail);
+  for (const t of [0.32,0.58,0.82]) {
+    const ring = addMesh(new THREE.TorusGeometry(0.175,0.045,8,16), mat.stripe, tail, tailCurve.getPointAt(t).toArray());
+    ring.quaternion.setFromUnitVectors(new THREE.Vector3(0,0,1), tailCurve.getTangentAt(t).normalize());
+  }
+  // collar
+  const collar = addMesh(new THREE.TorusGeometry(0.76,0.09,12,48), mat.pink, cat, [0,2.12,0.13]);
+  collar.rotation.x = Math.PI/2;
+  sph(0.16, mat.gold, cat, [0,2.0,0.95], [1,1,0.8]);
+  sph(0.05, mat.dark, cat, [0,1.98,1.08], [1.2,0.4,0.4]);
+
+  return { group: cat, head, body, ears, eyes, legPivots, tail };
+}
+
+const catObj = createCat();
+const catGroup = catObj.group;
+catGroup.position.set(0, 0, 0);
+scene.add(catGroup);
+
+// ---------- state ----------
+const catState = {
+  pos: new THREE.Vector3(0, 0, 0),
+  yaw: 0,
+  state: 'roam', // roam, approach, stay, interact
+  target: null,
+  timer: 0,
+  speed: 1.1,
+  moving: false,
+  interactType: null,
+  interactObj: null,
+  roamTimer: 0,
+  walkPhase: 0,
+};
+
+const bounds = { minX: -4.4, maxX: 4.4, minZ: -3.4, maxZ: 3.4 };
+
+function clampBounds(v) {
+  v.x = THREE.MathUtils.clamp(v.x, bounds.minX, bounds.maxX);
+  v.z = THREE.MathUtils.clamp(v.z, bounds.minZ, bounds.maxZ);
+  return v;
+}
+
+const interactions = [
+  { name: 'bowl', pos: new THREE.Vector3(-1.3, 0, 1.0), type: 'eat' },
+  { name: 'post', pos: new THREE.Vector3(4.0, 0, 2.4), type: 'scratch' },
+  { name: 'ball', pos: new THREE.Vector3(2.0, 0, 0.6), type: 'play', obj: toyBall },
+  { name: 'plant', pos: new THREE.Vector3(-4.4, 0, -2.6), type: 'sniff' },
+];
+
+function randomRoamTarget() {
+  if (Math.random() < 0.45) {
+    const it = interactions[Math.floor(Math.random()*interactions.length)];
+    return { pos: it.pos.clone(), interact: it };
+  }
+  const x = (Math.random()*7.6 - 3.8);
+  const z = (Math.random()*5.6 - 2.8);
+  return { pos: new THREE.Vector3(x, 0, z), interact: null };
+}
+
+function setRoamTarget() {
+  const t = randomRoamTarget();
+  catState.target = t.pos;
+  catState.interactType = t.interact ? t.interact.type : null;
+  catState.interactObj = t.interact ? t.interact.obj : null;
+  clampBounds(catState.target);
+}
+
+setRoamTarget();
+
+function lerpAngle(a, b, t) {
+  let d = b - a;
+  while (d > Math.PI) d -= Math.PI*2;
+  while (d < -Math.PI) d += Math.PI*2;
+  return a + d*t;
+}
+
+function moveTowards(target, dt, speed) {
+  const dx = target.x - catState.pos.x;
+  const dz = target.z - catState.pos.z;
+  const dist = Math.hypot(dx, dz);
+  if (dist < 0.12) return true;
+  const step = Math.min(speed*dt, dist);
+  catState.pos.x += (dx/dist)*step;
+  catState.pos.z += (dz/dist)*step;
+  clampBounds(catState.pos);
+  const desiredYaw = Math.atan2(dx, dz);
+  catState.yaw = lerpAngle(catState.yaw, desiredYaw, Math.min(1, 8*dt));
+  catGroup.position.set(catState.pos.x, 0, catState.pos.z);
+  catGroup.rotation.y = catState.yaw;
+  return false;
+}
+
+// ---------- input ----------
+const pointer = new THREE.Vector2();
+let dragging = false, moved = false, lastX = 0, lastY = 0;
+const raycaster = new THREE.Raycaster();
+const floorPlane = new THREE.Plane(new THREE.Vector3(0,1,0), 0);
+
+renderer.domElement.addEventListener('pointerdown', (e) => {
+  dragging = true; moved = false;
+  lastX = e.clientX; lastY = e.clientY;
+  renderer.domElement.setPointerCapture(e.pointerId);
+});
+window.addEventListener('pointermove', (e) => {
+  pointer.x = (e.clientX / window.innerWidth)*2 - 1;
+  pointer.y = -(e.clientY / window.innerHeight)*2 + 1;
+  if (dragging) {
+    const dx = e.clientX - lastX;
+    const dy = e.clientY - lastY;
+    if (Math.abs(dx)+Math.abs(dy) > 4) moved = true;
+    lastX = e.clientX; lastY = e.clientY;
+    orbit.yaw -= dx*0.006;
+    orbit.pitch = THREE.MathUtils.clamp(orbit.pitch + dy*0.004, 0.15, 1.1);
+    updateCamera();
+  }
+});
+window.addEventListener('pointerup', (e) => {
+  if (dragging && !moved) {
+    // click -> compute floor point
+    raycaster.setFromCamera(pointer, camera);
+    const hit = new THREE.Vector3();
+    if (raycaster.ray.intersectPlane(floorPlane, hit)) {
+      clampBounds(hit);
+      catState.target = hit.clone();
+      catState.state = 'approach';
+      catState.timer = 0;
+      catState.interactType = null;
+      catState.interactObj = null;
+      catState.moving = true;
+    }
+  }
+  dragging = false;
+});
+renderer.domElement.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  orbit.radius = THREE.MathUtils.clamp(orbit.radius + e.deltaY*0.01, 7, 18);
+  updateCamera();
+}, { passive: false });
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+// ---------- animate ----------
+const clock = new THREE.Clock();
+let blinkTimer = 2, blink = 0;
+
+function animate() {
+  requestAnimationFrame(animate);
+  const dt = Math.min(clock.getDelta(), 0.05);
+  const time = clock.elapsedTime;
+
+  // state machine
+  catState.moving = false;
+  if (catState.state === 'approach') {
+    if (catState.target) {
+      const arrived = moveTowards(catState.target, dt, catState.speed);
+      catState.moving = !arrived;
+      if (arrived) {
+        catState.state = 'stay';
+        catState.timer = 5.0;
+      }
+    } else {
+      catState.state = 'roam';
+    }
+  } else if (catState.state === 'stay') {
+    catState.timer -= dt;
+    // look at camera direction (towards user)
+    const toCam = new THREE.Vector3().subVectors(camera.position, catGroup.position);
+    const desiredYaw = Math.atan2(toCam.x, toCam.z);
+    catState.yaw = lerpAngle(catState.yaw, desiredYaw, Math.min(1, 4*dt));
+    catGroup.rotation.y = catState.yaw;
+    if (catState.timer <= 0) {
+      catState.state = 'roam';
+      catState.target = null;
+    }
+  } else if (catState.state === 'interact') {
+    catState.timer -= dt;
+    // face interaction
+    if (catState.target) {
+      const dx = catState.target.x - catState.pos.x;
+      const dz = catState.target.z - catState.pos.z;
+      const desiredYaw = Math.atan2(dx, dz);
+      catState.yaw = lerpAngle(catState.yaw, desiredYaw, Math.min(1, 6*dt));
+      catGroup.rotation.y = catState.yaw;
+    }
+    // perform action visuals
+    if (catState.interactType === 'scratch') {
+      post.rotation.z = Math.sin(time*8)*0.06;
+      catObj.legPivots[1].pivot.rotation.x = -0.6 + Math.sin(time*6)*0.2;
+    } else if (catState.interactType === 'play') {
+      // roll ball away slowly
+      if (catState.interactObj) {
+        catState.interactObj.position.x += Math.sin(time*2)*0.001;
+      }
+    }
+    if (catState.timer <= 0) {
+      // reset
+      post.rotation.z = 0;
+      catObj.legPivots[1].pivot.rotation.x = 0;
+      catState.state = 'roam';
+      catState.target = null;
+      catState.interactType = null;
+      catState.interactObj = null;
+    }
+  } else { // roam
+    if (!catState.target) setRoamTarget();
+    if (catState.target) {
+      const arrived = moveTowards(catState.target, dt, catState.speed*0.85);
+      catState.moving = !arrived;
+      if (arrived) {
+        if (catState.interactType) {
+          catState.state = 'interact';
+          catState.timer = 2.5 + Math.random()*2;
+        } else {
+          catState.roamTimer += dt;
+          if (catState.roamTimer > 1.0 + Math.random()*1.5) {
+            catState.roamTimer = 0;
+            setRoamTarget();
+          }
+        }
+      }
+    }
+  }
+
+  // walk animation
+  if (catState.moving) {
+    catState.walkPhase += dt*9;
+    const swing = 0.55;
+    catObj.legPivots.forEach((lp, idx) => {
+      const phase = (idx % 2 === 0) ? 0 : Math.PI;
+      const s = Math.sin(catState.walkPhase + phase) * swing;
+      lp.pivot.rotation.x = s;
+      lp.lower.rotation.x = Math.max(0, -s*0.6);
+    });
+    catGroup.position.y = Math.abs(Math.sin(catState.walkPhase*2))*0.03;
+    catObj.tail.rotation.z = Math.sin(catState.walkPhase*1.5)*0.25;
+    catObj.head.rotation.x = Math.sin(catState.walkPhase*2)*0.05;
+  } else {
+    catObj.legPivots.forEach((lp) => {
+      lp.pivot.rotation.x = THREE.MathUtils.lerp(lp.pivot.rotation.x, 0, 0.15);
+      lp.lower.rotation.x = THREE.MathUtils.lerp(lp.lower.rotation.x, 0, 0.15);
+    });
+    catGroup.position.y = THREE.MathUtils.lerp(catGroup.position.y, 0, 0.1);
+    // idle tail
+    catObj.tail.rotation.z = Math.sin(time*1.8)*0.14 - 0.04;
+  }
+
+  // head look toward pointer when idle/stay
+  if (catState.state !== 'approach') {
+    const lookX = pointer.x * 0.12;
+    const lookY = pointer.y * 0.08;
+    catObj.head.rotation.z = THREE.MathUtils.lerp(catObj.head.rotation.z, lookX*0.5 + Math.sin(time*0.7)*0.03, 0.05);
+    catObj.head.rotation.y = THREE.MathUtils.lerp(catObj.head.rotation.y, lookX, 0.05);
+    catObj.head.rotation.x = THREE.MathUtils.lerp(catObj.head.rotation.x, -lookY, 0.05);
+  }
+  // blink
+  blinkTimer -= dt;
+  if (blinkTimer <= 0) { blink = 0.16; blinkTimer = 2.2 + Math.random()*2.5; }
+  blink = Math.max(0, blink - dt);
+  const openness = 1 - Math.sin((blink/0.16)*Math.PI)*0.92;
+  for (const eye of catObj.eyes) eye.g.scale.y = openness;
+
+  // eat animation
+  if (catState.state === 'interact' && catState.interactType === 'eat') {
+    catObj.head.rotation.x = -0.5 + Math.sin(time*6)*0.1;
+  }
+  // sniff
+  if (catState.state === 'interact' && catState.interactType === 'sniff') {
+    catObj.head.rotation.x = -0.3 + Math.sin(time*4)*0.15;
+    catObj.head.rotation.y = Math.sin(time*3)*0.2;
+  }
+
+  // toy ball idle spin
+  toyBall.rotation.x += dt*2;
+  toyBall.rotation.z += dt*1.3;
+
+  renderer.render(scene, camera);
+}
+animate();
+</script>
+</body>
+</html>

@@ -1,0 +1,1320 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Katze in der Küche – Three.js</title>
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;background:#15171a;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;}
+  canvas{display:block;width:100vw;height:100vh;cursor:pointer;}
+  #hud{position:fixed;z-index:5;left:16px;top:14px;color:#f4efe6;background:rgba(20,18,16,.55);padding:10px 14px;border-radius:10px;pointer-events:none;max-width:min(420px,calc(100vw - 32px));backdrop-filter:blur(4px);}
+  #hud h1{font-size:16px;margin:0 0 4px 0;font-weight:600;letter-spacing:.2px;}
+  #hud .status{font-size:13px;opacity:.95;}
+  #hud .hint{font-size:12px;opacity:.7;margin-top:4px;}
+  #err{display:none;position:fixed;z-index:10;inset:0;background:#15171a;color:#fff;padding:24px;font-size:15px;line-height:1.5;}
+  @media (max-width:600px){ #hud{left:8px;right:8px;top:8px;max-width:none;} }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.164.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.164.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+<div id="hud">
+  <h1>Katze in der Küche</h1>
+  <div class="status" id="status">Lade Szene …</div>
+  <div class="hint">Klicke auf die Szene: Die Katze kommt zu dir und bleibt 5 Sekunden.</div>
+</div>
+<div id="err"></div>
+
+<script type="module">
+// ---------- Three.js laden (CDN, funktioniert direkt per file:// ohne Server) ----------
+let THREE, RoomEnvironment;
+const statusEl = document.getElementById('status');
+const errEl = document.getElementById('err');
+try {
+  THREE = await import('three');
+  ({ RoomEnvironment } = await import('three/addons/environments/RoomEnvironment.js'));
+} catch (e) {
+  errEl.style.display = 'block';
+  errEl.textContent = 'Three.js konnte nicht geladen werden. Diese Seite braucht eine Internetverbindung (CDN: cdn.jsdelivr.net). Details: ' + e;
+  throw e;
+}
+
+// ---------- kleine Helfer ----------
+const TAU = Math.PI * 2;
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const lerp = (a, b, t) => a + (b - a) * t;
+const damp = (a, b, k, dt) => a + (b - a) * (1 - Math.exp(-k * dt));
+const angDiff = (a, b) => { let d = (b - a) % TAU; if (d > Math.PI) d -= TAU; if (d < -Math.PI) d += TAU; return d; };
+function rng(seed) {
+  let s = seed >>> 0;
+  return () => {
+    s = (s + 0x6D2B79F5) >>> 0;
+    let t = s;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+const R = rng(20261126);
+const rand = (a, b) => a + (b - a) * R();
+const pick = arr => arr[Math.floor(R() * arr.length)];
+
+// ---------- Renderer, Szene, Kamera ----------
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.domElement.style.position = 'fixed';
+renderer.domElement.style.inset = '0';
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.0;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x1b1d20);
+
+const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.05, 60);
+const CAM_HOME = new THREE.Vector3(0, 1.35, 2.45);   // Position des Benutzers am Eingang der Küche
+const CAM_LOOK = new THREE.Vector3(0, 0.7, -1.0);
+camera.position.copy(CAM_HOME);
+camera.lookAt(CAM_LOOK);
+
+// Umgebungslicht (Reflexionen auf Edelstahl, Fliesen, Lack)
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+
+// ---------- Licht ----------
+const hemi = new THREE.HemisphereLight(0xdde8ff, 0x6b5a47, 0.45);
+scene.add(hemi);
+
+// Sonne durch das Fenster (rechte Wand) mit Schatten
+const sun = new THREE.DirectionalLight(0xfff0d6, 2.1);
+sun.position.set(5.5, 3.4, 1.0);
+sun.target.position.set(0, 0, 0.3);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -3.2, right: 3.2, top: 3.2, bottom: -3.2, near: 0.5, far: 20 });
+sun.shadow.bias = -0.0004;
+sun.shadow.normalBias = 0.02;
+scene.add(sun, sun.target);
+
+// Pendelleuchte über dem Esstisch (warmes Licht)
+const lampLight = new THREE.PointLight(0xffd7a2, 3.2, 7, 2);
+lampLight.position.set(0, 1.6, 0.3);
+scene.add(lampLight);
+
+// LED-Unterbauleuchte über der Arbeitsplatte
+const underLight = new THREE.SpotLight(0xfff4e0, 2.2, 3, 0.9, 0.7, 2);
+underLight.position.set(-0.7, 1.46, -2.1);
+underLight.target.position.set(-0.7, 0.9, -2.2);
+scene.add(underLight, underLight.target);
+
+// ---------- Canvas-Texturen (prozedural, keine Bilddateien nötig) ----------
+function canvasTex(w, h, draw, opts = {}) {
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  const g = c.getContext('2d');
+  draw(g, w, h);
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = opts.wrapS ?? THREE.RepeatWrapping;
+  t.wrapT = opts.wrapT ?? THREE.RepeatWrapping;
+  t.colorSpace = opts.linear ? THREE.NoColorSpace : THREE.SRGBColorSpace;
+  t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  return t;
+}
+function speckle(g, w, h, n, colors, alpha = 0.12, size = 1.5) {
+  for (let i = 0; i < n; i++) {
+    g.fillStyle = pick(colors);
+    g.globalAlpha = alpha * (0.4 + R());
+    g.fillRect(R() * w, R() * h, size * (0.5 + R()), size * (0.5 + R()));
+  }
+  g.globalAlpha = 1;
+}
+// Fell: Basisfarbe + feine Haare/Striche + Tabby-Streifen
+function furTexture(base, stripe, light, withStripes) {
+  return canvasTex(512, 512, (g, w, h) => {
+    g.fillStyle = base; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 9000; i++) {
+      const x = R() * w, y = R() * h, a = R() * TAU, l = 3 + R() * 7;
+      g.strokeStyle = R() < 0.5 ? light : stripe;
+      g.globalAlpha = 0.10 + R() * 0.18;
+      g.lineWidth = 0.6 + R() * 0.8;
+      g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); g.stroke();
+    }
+    g.globalAlpha = 1;
+    if (withStripes) {
+      // dunkle Tabby-Streifen laufen von oben nach unten (v-Richtung), nahtlos in u
+      for (let k = 0; k < 8; k++) {
+        const x0 = (k + 0.5) * (w / 8);
+        g.strokeStyle = stripe; g.globalAlpha = 0.34; g.lineWidth = 9 + R() * 6;
+        g.beginPath();
+        for (let y = 0; y <= h; y += 16) {
+          const x = x0 + Math.sin(y * 0.02 + k) * 6 + (R() - 0.5) * 4;
+          y === 0 ? g.moveTo(x, y) : g.lineTo(x, y);
+        }
+        g.stroke();
+      }
+      g.globalAlpha = 1;
+    }
+  });
+}
+function furBumpTexture() {
+  return canvasTex(256, 256, (g, w, h) => {
+    g.fillStyle = '#808080'; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 4000; i++) {
+      const v = Math.floor(100 + R() * 155);
+      g.strokeStyle = `rgb(${v},${v},${v})`; g.globalAlpha = 0.5;
+      const x = R() * w, y = R() * h;
+      g.beginPath(); g.moveTo(x, y); g.lineTo(x + (R() - 0.5) * 6, y + 3 + R() * 5); g.stroke();
+    }
+    g.globalAlpha = 1;
+  }, { linear: true });
+}
+
+
+// ---------- weitere Texturen ----------
+const floorTex = canvasTex(1024, 1024, (g, w, h) => {
+  const n = 4, s = w / n;                       // 4x4 Fliesen, je 0.6 m -> Textur deckt 2.4 m
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const v = 0.93 + (R() - 0.5) * 0.05;
+    g.fillStyle = `rgb(${Math.round(222 * v)},${Math.round(212 * v)},${Math.round(196 * v)})`;
+    g.fillRect(i * s + 2, j * s + 2, s - 4, s - 4);
+  }
+  g.fillStyle = '#b5a893';
+  for (let k = 0; k <= n; k++) { g.fillRect(k * s - 2, 0, 4, h); g.fillRect(0, k * s - 2, w, 4); }
+  speckle(g, w, h, 5000, ['#8d7f6a', '#ffffff'], 0.10, 2);
+}, { wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping });
+
+const plasterTex = canvasTex(512, 512, (g, w, h) => {
+  g.fillStyle = '#efe9de'; g.fillRect(0, 0, w, h);
+  speckle(g, w, h, 9000, ['#d9d0c0', '#ffffff', '#e7dfd0'], 0.12, 2.5);
+});
+
+const subwayTex = canvasTex(512, 512, (g, w, h) => {   // 6x6 quadratische Keramikfliesen (0.1 m)
+  const n = 6, s = w / n;
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    g.fillStyle = `rgb(${246 + Math.floor(R() * 6)},${244 + Math.floor(R() * 6)},${239})`;
+    g.fillRect(i * s + 2, j * s + 2, s - 4, s - 4);
+  }
+  g.fillStyle = '#c9c4bb';
+  for (let k = 0; k <= n; k++) { g.fillRect(k * s - 1.5, 0, 3, h); g.fillRect(0, k * s - 1.5, w, 3); }
+});
+
+const marbleTex = canvasTex(1024, 512, (g, w, h) => {  // Quarzit mit grauen Adern
+  g.fillStyle = '#eeede8'; g.fillRect(0, 0, w, h);
+  for (let v = 0; v < 26; v++) {
+    let x = R() * w, y = R() * h, a = R() * TAU;
+    g.strokeStyle = R() < 0.6 ? '#8e8c88' : '#b9b6b0';
+    g.lineWidth = 0.8 + R() * 2.4; g.globalAlpha = 0.35 + R() * 0.35;
+    g.beginPath(); g.moveTo(x, y);
+    for (let s = 0; s < 60; s++) { a += (R() - 0.5) * 0.7; x += Math.cos(a) * 9; y += Math.sin(a) * 9; g.lineTo(x, y); }
+    g.stroke();
+  }
+  g.globalAlpha = 1;
+  speckle(g, w, h, 3000, ['#9b9893', '#ffffff'], 0.08, 2);
+});
+
+const woodTex = canvasTex(512, 512, (g, w, h) => {     // Eiche, horizontale Maserung
+  g.fillStyle = '#a0704a'; g.fillRect(0, 0, w, h);
+  for (let y = 0; y < h; y += 2) {
+    const t = 0.5 + 0.5 * Math.sin(y * 0.09 + Math.sin(y * 0.021) * 3);
+    g.fillStyle = `rgba(${60 + t * 40},${30 + t * 20},${10},${0.08 + R() * 0.12})`;
+    g.fillRect(0, y, w, 1 + R() * 2);
+  }
+  speckle(g, w, h, 2500, ['#5a3a20', '#c69a6c'], 0.10, 1.5);
+});
+
+const rugTex = canvasTex(512, 384, (g, w, h) => {     // Webteppich mit Bordüre
+  g.fillStyle = '#cbbb9f'; g.fillRect(0, 0, w, h);
+  g.strokeStyle = '#8c7a62'; g.lineWidth = 14; g.strokeRect(22, 22, w - 44, h - 44);
+  g.strokeStyle = '#a89479'; g.lineWidth = 4; g.strokeRect(44, 44, w - 88, h - 88);
+  for (let i = 0; i < 40; i++) {
+    g.strokeStyle = R() < 0.5 ? '#b9a88d' : '#dccfb6';
+    g.globalAlpha = 0.5; g.lineWidth = 2;
+    const y = R() * h; g.beginPath(); g.moveTo(0, y); g.lineTo(w, y + (R() - 0.5) * 30); g.stroke();
+  }
+  g.globalAlpha = 1;
+  speckle(g, w, h, 6000, ['#8e7d68', '#e8dcc8'], 0.12, 1.5);
+});
+
+const yarnTex = canvasTex(256, 256, (g, w, h) => {    // Wollknäuel: schräge Fasern
+  g.fillStyle = '#c94b5e'; g.fillRect(0, 0, w, h);
+  for (let i = 0; i < 260; i++) {
+    g.strokeStyle = R() < 0.5 ? '#e77a8a' : '#8f2c3d';
+    g.globalAlpha = 0.45; g.lineWidth = 2 + R() * 3;
+    const x = R() * w, y = R() * h;
+    g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + 20, y - 10, x + 44, y + 16 + R() * 10); g.stroke();
+  }
+  g.globalAlpha = 1;
+});
+
+const skyTex = canvasTex(512, 512, (g, w, h) => {     // Blick aus dem Fenster
+  const grd = g.createLinearGradient(0, 0, 0, h);
+  grd.addColorStop(0, '#7fb6e8'); grd.addColorStop(0.7, '#cfe6f6'); grd.addColorStop(1, '#eef3e6');
+  g.fillStyle = grd; g.fillRect(0, 0, w, h);
+  g.fillStyle = 'rgba(255,255,255,0.85)';
+  for (const [x, y, r] of [[120, 120, 34], [150, 110, 42], [190, 124, 30], [360, 80, 26], [392, 88, 36]]) {
+    g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill();
+  }
+  g.fillStyle = '#6f9a62';                            // Baumreihe und Garten
+  for (let i = 0; i < 14; i++) { g.beginPath(); g.ellipse(i * 40 + R() * 20, 380 + R() * 20, 38, 70 + R() * 30, 0, 0, TAU); g.fill(); }
+  g.fillStyle = '#8fb178'; g.fillRect(0, 430, w, h - 430);
+}, { wrapS: THREE.ClampToEdgeWrapping, wrapT: THREE.ClampToEdgeWrapping });
+skyTex.colorSpace = THREE.SRGBColorSpace;
+
+// ---------- Materialien ----------
+const M = {
+  wall:   new THREE.MeshStandardMaterial({ map: plasterTex, roughness: 0.95 }),
+  floor:  new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.42 }),
+  ceil:   new THREE.MeshStandardMaterial({ color: 0xf6f3ee, roughness: 0.9 }),
+  cab:    new THREE.MeshStandardMaterial({ color: 0xf0ebe1, roughness: 0.55 }),
+  steel:  new THREE.MeshStandardMaterial({ color: 0xd9dee4, metalness: 0.85, roughness: 0.32 }),
+  black:  new THREE.MeshPhysicalMaterial({ color: 0x0f1012, roughness: 0.12, clearcoat: 1, clearcoatRoughness: 0.04 }),
+  counter:new THREE.MeshPhysicalMaterial({ map: marbleTex, roughness: 0.18, clearcoat: 0.6, clearcoatRoughness: 0.15 }),
+  wood:   new THREE.MeshStandardMaterial({ map: woodTex, roughness: 0.55 }),
+  sage:   new THREE.MeshStandardMaterial({ color: 0x8fa58c, roughness: 0.85 }),
+  chrome: new THREE.MeshStandardMaterial({ color: 0xe2e6ea, metalness: 1, roughness: 0.1 }),
+  tile:   new THREE.MeshStandardMaterial({ map: subwayTex, roughness: 0.22 }),
+  ceramic:new THREE.MeshPhysicalMaterial({ color: 0xf7f5f0, roughness: 0.14, clearcoat: 0.5 }),
+  blue:   new THREE.MeshPhysicalMaterial({ color: 0x2f5d8e, roughness: 0.2, clearcoat: 0.6 }),
+  rug:    new THREE.MeshStandardMaterial({ map: rugTex, roughness: 1 }),
+  white:  new THREE.MeshStandardMaterial({ color: 0xf4f2ee, roughness: 0.5 }),
+  lampBody: new THREE.MeshStandardMaterial({ color: 0x2a2c30, roughness: 0.4, metalness: 0.2 }),
+  bulb:   new THREE.MeshStandardMaterial({ color: 0xfff2d6, emissive: 0xffc070, emissiveIntensity: 2.2 }),
+  sky:    new THREE.MeshBasicMaterial({ map: skyTex }),
+  apple:  new THREE.MeshPhysicalMaterial({ color: 0xb3261e, roughness: 0.3, clearcoat: 0.8 }),
+  apple2: new THREE.MeshPhysicalMaterial({ color: 0x8cb83a, roughness: 0.3, clearcoat: 0.8 }),
+  orange: new THREE.MeshStandardMaterial({ color: 0xf08a1c, roughness: 0.6 }),
+  yarn:   new THREE.MeshStandardMaterial({ map: yarnTex, roughness: 0.9 }),
+  plant:  new THREE.MeshStandardMaterial({ color: 0x3f7d3a, roughness: 0.7, side: THREE.DoubleSide }),
+  pot:    new THREE.MeshStandardMaterial({ color: 0xb8643a, roughness: 0.8 }),
+  dirt:   new THREE.MeshStandardMaterial({ color: 0x3b2a1d, roughness: 1 }),
+};
+
+// ---------- Hilfsfunktionen für Geometrie ----------
+const SHADOW_MESHES = [];
+function add(mesh, parent = scene) {
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  parent.add(mesh);
+  return mesh;
+}
+function bx(w, h, d, mat, x, y, z, parent = scene) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+  m.position.set(x, y, z);
+  return add(m, parent);
+}
+function cy(rt, rb, h, seg, mat, x, y, z, parent = scene) {
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, seg), mat);
+  m.position.set(x, y, z);
+  return add(m, parent);
+}
+function plane(w, h, mat, x, y, z, rx, ry, parent = scene) {
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
+  m.position.set(x, y, z);
+  m.rotation.set(rx, ry, 0);
+  m.receiveShadow = true;
+  parent.add(m);
+  return m;
+}
+
+// ---------- Raum ----------
+const ROOM = { x0: -2.2, x1: 2.2, z0: -2.5, z1: 2.5, H: 2.6 };
+const WIN = { z0: 0.0, z1: 1.2, y0: 0.95, y1: 2.1 };   // Fenster in der rechten Wand
+const FLOOR_REPEAT = [(ROOM.x1 - ROOM.x0) / 2.4, (ROOM.z1 - ROOM.z0) / 2.4];
+floorTex.repeat.set(FLOOR_REPEAT[0], FLOOR_REPEAT[1]);
+plasterTex.repeat.set(2, 2);
+
+plane(ROOM.x1 - ROOM.x0, ROOM.z1 - ROOM.z0, M.floor, 0, 0, (ROOM.z0 + ROOM.z1) / 2, -Math.PI / 2, 0).receiveShadow = true;
+plane(ROOM.x1 - ROOM.x0, ROOM.z1 - ROOM.z0, M.ceil, 0, ROOM.H, (ROOM.z0 + ROOM.z1) / 2, Math.PI / 2, 0);
+
+// Rückwand und linke Wand
+plane(ROOM.x1 - ROOM.x0, ROOM.H, M.wall, 0, ROOM.H / 2, ROOM.z0, 0, 0);
+plane(ROOM.z1 - ROOM.z0, ROOM.H, M.wall, ROOM.x0, ROOM.H / 2, (ROOM.z0 + ROOM.z1) / 2, 0, Math.PI / 2);
+
+// Rechte Wand mit Fensteröffnung (vier Stücke)
+const rz = (a, b) => (a + b) / 2;
+plane(WIN.z0 - ROOM.z0, ROOM.H, M.wall, ROOM.x1, ROOM.H / 2, rz(ROOM.z0, WIN.z0), 0, -Math.PI / 2);
+plane(ROOM.z1 - WIN.z1, ROOM.H, M.wall, ROOM.x1, ROOM.H / 2, rz(WIN.z1, ROOM.z1), 0, -Math.PI / 2);
+plane(WIN.z1 - WIN.z0, WIN.y0, M.wall, ROOM.x1, WIN.y0 / 2, rz(WIN.z0, WIN.z1), 0, -Math.PI / 2);
+plane(WIN.z1 - WIN.z0, ROOM.H - WIN.y1, M.wall, ROOM.x1, WIN.y1 + (ROOM.H - WIN.y1) / 2, rz(WIN.z0, WIN.z1), 0, -Math.PI / 2);
+
+// Außenansicht durch das Fenster
+plane(3.0, 2.2, M.sky, ROOM.x1 + 0.7, 1.5, 0.6, 0, -Math.PI / 2);
+// Fensterrahmen
+const fw = 0.05, fz = WIN.z1 - WIN.z0, fy = WIN.y1 - WIN.y0;
+bx(0.06, fw, fz + 0.1, M.white, ROOM.x1 - 0.03, WIN.y1, rz(WIN.z0, WIN.z1));
+bx(0.06, fw, fz + 0.1, M.white, ROOM.x1 - 0.03, WIN.y0, rz(WIN.z0, WIN.z1));
+bx(0.06, fy, fw, M.white, ROOM.x1 - 0.03, rz(WIN.y0, WIN.y1), WIN.z0);
+bx(0.06, fy, fw, M.white, ROOM.x1 - 0.03, rz(WIN.y0, WIN.y1), WIN.z1);
+bx(0.06, fy, fw, M.white, ROOM.x1 - 0.03, rz(WIN.y0, WIN.y1), rz(WIN.z0, WIN.z1));   // Sprosse
+// Fensterbank
+bx(0.26, 0.04, fz + 0.12, M.white, ROOM.x1 - 0.12, WIN.y0 - 0.02, rz(WIN.z0, WIN.z1));
+// Pflanze auf der Fensterbank
+cy(0.07, 0.055, 0.12, 20, M.pot, ROOM.x1 - 0.16, WIN.y0 + 0.06, 1.02);
+cy(0.065, 0.065, 0.01, 20, M.dirt, ROOM.x1 - 0.16, WIN.y0 + 0.12, 1.02);
+for (let i = 0; i < 9; i++) {
+  const leaf = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 6), M.plant);
+  const a = (i / 9) * TAU;
+  leaf.scale.set(0.5, 1.4, 0.2);
+  leaf.position.set(ROOM.x1 - 0.16 + Math.cos(a) * 0.05, WIN.y0 + 0.22 + (i % 3) * 0.03, 1.02 + Math.sin(a) * 0.05);
+  leaf.rotation.set(-0.5, a, 0);
+  add(leaf);
+}
+
+// Fliesenspiegel hinter der Arbeitsplatte
+// eigene Textur-Kopie je Fläche, damit die Fliesenmaße stimmen (Kachel = 0.6 m)
+function tileMat(widthM) {
+  const t = subwayTex.clone();
+  t.needsUpdate = true;
+  t.repeat.set(widthM / 0.6, 0.58 / 0.6);
+  return new THREE.MeshStandardMaterial({ map: t, roughness: 0.22 });
+}
+plane(3.5, 0.58, tileMat(3.5), -0.35, 1.21, ROOM.z0 + 0.003, 0, 0);
+plane(1.3, 0.58, tileMat(1.3), ROOM.x0 + 0.003, 1.21, -1.2, 0, Math.PI / 2);
+
+
+// ---------- Küchenmöbel ----------
+const COUNTER_TOP = 0.92;          // Oberkante Arbeitsplatte
+const BACK_Z = ROOM.z0;            // Rückwand
+const FRONT_Z = -1.86;             // Vorderkante Unterschränke (hinten)
+const SILL_Y = 0.95;               // Oberkante Fensterbank
+const OBST = { rects: [], circles: [] };   // Hindernisse für die Wegfindung (Grundfläche)
+const DYN = { yarn: null, apples: [] };    // bewegliche Gegenstände
+
+function rectObst(x0, x1, z0, z1) { OBST.rects.push({ x0, x1, z0, z1 }); }
+function circObst(x, z, r) { OBST.circles.push({ x, z, r }); }
+
+// Unterschränke Rückwand (x -2.2..1.3) und linke Wand (z -1.86..-0.6)
+bx(3.5, 0.78, 0.64, M.cab, -0.45, 0.49, -2.18);
+bx(3.5, 0.1, 0.5, M.black, -0.45, 0.05, -2.2);                 // Sockel
+rectObst(ROOM.x0, 1.3, ROOM.z0, FRONT_Z);
+bx(0.62, 0.78, 1.26, M.cab, -1.89, 0.49, -1.23);
+bx(0.5, 0.1, 1.26, M.black, -1.95, 0.05, -1.23);
+rectObst(ROOM.x0, -1.58, FRONT_Z, -0.6);
+
+// Arbeitsplatten
+bx(3.5, 0.04, 0.64, M.counter, -0.45, 0.90, -2.18);
+bx(0.64, 0.04, 1.26, M.counter, -1.89, 0.90, -1.23);
+
+// Türfronten (Vorderseite Rückwand) mit Griffen
+const doorsBack = [[-2.2, -1.6], [-1.6, -1.15], [-1.15, -0.85], [-0.25, 0.35], [0.35, 0.95], [0.95, 1.3]];
+for (const [a, b] of doorsBack) {
+  const cx = (a + b) / 2, w = b - a - 0.01;
+  bx(w, 0.76, 0.02, M.cab, cx, 0.49, FRONT_Z + 0.01);
+  bx(0.12, 0.012, 0.014, M.chrome, cx, 0.8, FRONT_Z + 0.03);
+}
+// Türfronten linke Wand (Ausrichtung entlang z)
+for (const [a, b] of [[-1.86, -1.2], [-1.2, -0.6]]) {
+  const cz = (a + b) / 2, w = b - a - 0.01;
+  bx(0.02, 0.76, w, M.cab, -1.57, 0.49, cz);
+  bx(0.014, 0.012, 0.12, M.chrome, -1.55, 0.8, cz);
+}
+
+// Backofen mit Edelstahlfront unter dem Kochfeld
+bx(0.6, 0.76, 0.03, M.steel, -0.55, 0.49, FRONT_Z + 0.01);
+bx(0.44, 0.3, 0.01, M.black, -0.55, 0.45, FRONT_Z + 0.03);
+bx(0.5, 0.02, 0.03, M.chrome, -0.55, 0.74, FRONT_Z + 0.045);
+
+// Kochfeld (schwarzes Glas) mit Brennern
+bx(0.6, 0.006, 0.58, M.black, -0.55, COUNTER_TOP + 0.003, -2.18);
+for (const [bx_, bz_] of [[-0.69, -2.3], [-0.41, -2.3], [-0.69, -2.06], [-0.41, -2.06]]) {
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.07, 0.008, 8, 28), M.chrome);
+  ring.rotation.x = Math.PI / 2;
+  ring.position.set(bx_, COUNTER_TOP + 0.008, bz_);
+  add(ring);
+}
+// Dunstabzug über dem Herd
+bx(0.7, 0.34, 0.38, M.steel, -0.55, 1.68, -2.31);
+
+// Spüle mit Armatur
+bx(0.52, 0.006, 0.4, M.steel, -1.4, COUNTER_TOP + 0.003, -2.2);
+const basin = new THREE.Mesh(new THREE.PlaneGeometry(0.46, 0.34),
+  new THREE.MeshStandardMaterial({ color: 0x2a2e33, metalness: 1, roughness: 0.35 }));
+basin.rotation.x = -Math.PI / 2;
+basin.position.set(-1.4, COUNTER_TOP + 0.0065, -2.2);
+add(basin);
+const faucetCurve = new THREE.CatmullRomCurve3([
+  new THREE.Vector3(-1.4, COUNTER_TOP, -2.44), new THREE.Vector3(-1.4, 1.12, -2.44),
+  new THREE.Vector3(-1.4, 1.2, -2.38), new THREE.Vector3(-1.4, 1.16, -2.28)]);
+add(new THREE.Mesh(new THREE.TubeGeometry(faucetCurve, 40, 0.012, 10), M.chrome));
+
+// Wandschränke (Rückwand)
+const upperSegs = [[-2.2, -0.95], [-0.2, 1.3]];
+for (const [a, b] of upperSegs) {
+  bx(b - a, 0.65, 0.33, M.cab, (a + b) / 2, 1.825, -2.335);
+  const n = Math.max(1, Math.round((b - a) / 0.6));
+  for (let i = 0; i < n; i++) {
+    const x0 = a + (b - a) * i / n, x1 = a + (b - a) * (i + 1) / n;
+    bx((x1 - x0) - 0.012, 0.6, 0.02, M.cab, (x0 + x1) / 2, 1.825, -2.17 + 0.01);
+    bx(0.012, 0.12, 0.014, M.chrome, x1 - 0.05, 1.7, -2.14);
+  }
+}
+rectObst(-2.2, -0.95, ROOM.z0, -2.17);
+rectObst(-0.2, 1.3, ROOM.z0, -2.17);
+
+// Kühlschrank (Edelstahl) hinten rechts
+bx(0.65, 1.85, 0.65, M.steel, 1.825, 0.925, -2.175);
+bx(0.64, 1.06, 0.02, M.steel, 1.825, 1.31, -1.85 + 0.01);
+bx(0.64, 0.74, 0.02, M.steel, 1.825, 0.39, -1.85 + 0.01);
+bx(0.64, 0.012, 0.024, M.black, 1.825, 0.77, -1.84);
+bx(0.02, 0.5, 0.025, M.chrome, 1.57, 1.35, -1.82);
+bx(0.02, 0.4, 0.025, M.chrome, 1.57, 0.5, -1.82);
+rectObst(1.5, 2.15, ROOM.z0, -1.85);
+
+// Mikrowelle und Toaster auf der Arbeitsplatte
+bx(0.5, 0.3, 0.37, M.steel, 1.0, COUNTER_TOP + 0.15, -2.235);
+bx(0.4, 0.2, 0.01, M.black, 1.0, COUNTER_TOP + 0.15, -2.05);
+bx(0.22, 0.19, 0.14, M.chrome, -2.0, COUNTER_TOP + 0.095, -2.2);
+
+// Schneidebrett und Kochbuch-Ablage
+bx(0.35, 0.02, 0.22, M.wood, -0.05, COUNTER_TOP + 0.01, -2.0);
+
+// ---------- Esstisch und Stühle ----------
+const TABLE = { x: 0, z: 0.3, top: 0.76 };
+bx(1.2, 0.04, 0.8, M.wood, TABLE.x, 0.74, TABLE.z);
+for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+  bx(0.06, 0.72, 0.06, M.wood, TABLE.x + sx * 0.54, 0.36, TABLE.z + sz * 0.34);
+}
+rectObst(TABLE.x - 0.6, TABLE.x + 0.6, TABLE.z - 0.4, TABLE.z + 0.4);
+
+function chair(x, z, rotY) {
+  const g = new THREE.Group();
+  g.position.set(x, 0, z);
+  g.rotation.y = rotY;
+  scene.add(g);
+  bx(0.44, 0.04, 0.42, M.wood, 0, 0.45, 0, g);            // Sitzrahmen
+  bx(0.42, 0.05, 0.4, M.sage, 0, 0.49, 0.0, g);           // Polster
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+    cy(0.016, 0.016, 0.45, 10, M.wood, sx * 0.19, 0.225, sz * 0.18, g);   // Beine
+  }
+  for (const sx of [-1, 1]) cy(0.017, 0.017, 0.5, 10, M.wood, sx * 0.19, 0.71, -0.19, g);   // Rückenstützen
+  bx(0.44, 0.09, 0.03, M.wood, 0, 0.9, -0.19, g);         // Rückenlehne
+  bx(0.38, 0.04, 0.02, M.wood, 0, 0.7, -0.19, g);
+  rectObst(x - 0.23, x + 0.23, z - 0.23, z + 0.23);
+  return g;
+}
+chair(-0.3, -0.42, 0);                 // hinten, zur Theke gewandt
+chair(0.3, -0.42, 0);
+chair(-0.95, 0.3, Math.PI / 2);        // an den Stirnseiten (Sicht auf den Raum bleibt frei)
+chair(0.95, 0.3, -Math.PI / 2);
+
+// Teppich unter Tisch und Stühlen
+plane(2.2, 1.7, M.rug, 0, 0.003, 0.3, -Math.PI / 2, 0);
+
+// Pendelleuchte über dem Tisch
+cy(0.004, 0.004, 0.8, 6, M.lampBody, 0, 2.2, TABLE.z);
+const shadeProfile = [[0.03, 0], [0.16, 0.0], [0.18, 0.03], [0.15, 0.12], [0.07, 0.15], [0.03, 0.15]]
+  .map(([r, y]) => new THREE.Vector2(r, y));
+const shade = new THREE.Mesh(new THREE.LatheGeometry(shadeProfile, 32), M.lampBody.clone());
+shade.material.side = THREE.DoubleSide;
+shade.position.set(0, 1.65, TABLE.z);
+add(shade);
+const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.05, 16, 12), M.bulb);
+bulb.position.set(0, 1.6, TABLE.z);
+scene.add(bulb);
+
+// Deckenspots (leuchtende Scheiben)
+for (const [x, z] of [[-1.0, -0.6], [1.0, -0.6], [-1.0, 1.4], [1.0, 1.4]]) {
+  const spot = new THREE.Mesh(new THREE.CircleGeometry(0.06, 20), new THREE.MeshBasicMaterial({ color: 0xfff6e6 }));
+  spot.rotation.x = Math.PI / 2;
+  spot.position.set(x, ROOM.H - 0.005, z);
+  scene.add(spot);
+}
+
+// ---------- Dekoration und Katzenbereich ----------
+// Bowl-Helfer (Drehkörper mit Innenseite)
+function bowl(r, h, mat, x, y, z) {
+  const pts = [new THREE.Vector2(0.001, 0), new THREE.Vector2(r * 0.6, 0.004), new THREE.Vector2(r * 0.92, h * 0.5), new THREE.Vector2(r, h)];
+  const m2 = mat.clone(); m2.side = THREE.DoubleSide;
+  const mesh = new THREE.Mesh(new THREE.LatheGeometry(pts, 32), m2);
+  mesh.position.set(x, y, z);
+  return add(mesh);
+}
+// Obstbowl auf der Arbeitsplatte (vorne an der Theke)
+const FRUIT = { x: 0.3, z: -2.1 };
+bowl(0.16, 0.08, M.ceramic, FRUIT.x, COUNTER_TOP, FRUIT.z);
+const appleSpots = [[0.27, 0.1, -2.12], [0.33, 0.1, -2.07], [0.3, 0.1, -2.15]];
+appleSpots.forEach(([x, y, z], i) => {
+  const a = new THREE.Mesh(new THREE.SphereGeometry(0.04, 20, 16), i === 1 ? M.apple2 : M.apple);
+  a.scale.set(1, 0.92, 1);
+  a.position.set(x, COUNTER_TOP + y, z);
+  add(a);
+  DYN.apples.push({ mesh: a, home: new THREE.Vector3(x, COUNTER_TOP + y, z) });
+});
+const orange = new THREE.Mesh(new THREE.SphereGeometry(0.04, 20, 16), M.orange);
+orange.position.set(0.36, COUNTER_TOP + 0.09, -2.12);
+add(orange);
+
+// Napf für Futter und Wasser (vorne links)
+const FOOD = { x: -1.7, z: 1.6 }, WATER = { x: -1.25, z: 1.6 };
+bowl(0.13, 0.05, M.blue, FOOD.x, 0, FOOD.z);
+const kibble = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.012, 24), new THREE.MeshStandardMaterial({ color: 0x6b4a2b, roughness: 0.9 }));
+kibble.position.set(FOOD.x, 0.03, FOOD.z);
+add(kibble);
+circObst(FOOD.x, FOOD.z, 0.14);
+bowl(0.12, 0.05, M.chrome, WATER.x, 0, WATER.z);
+const water = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.01, 24), new THREE.MeshStandardMaterial({ color: 0x7fb8e0, roughness: 0.05, metalness: 0.1 }));
+water.position.set(WATER.x, 0.032, WATER.z);
+add(water);
+circObst(WATER.x, WATER.z, 0.13);
+
+// Mülleimer (Edelstahl) links
+cy(0.16, 0.15, 0.45, 28, M.steel, -1.85, 0.225, 0.0);
+cy(0.165, 0.165, 0.02, 28, M.steel, -1.85, 0.46, 0.0);
+circObst(-1.85, 0.0, 0.18);
+
+// Zimmerpflanze neben dem Kühlschrank
+cy(0.18, 0.15, 0.4, 24, M.pot, 1.85, 0.2, -1.2);
+for (let i = 0; i < 14; i++) {
+  const leaf = new THREE.Mesh(new THREE.SphereGeometry(0.1, 10, 8), M.plant);
+  const a = (i / 14) * TAU;
+  leaf.scale.set(0.45, 1.2, 0.2);
+  leaf.position.set(1.85 + Math.cos(a) * 0.12, 0.55 + (i % 4) * 0.07, -1.2 + Math.sin(a) * 0.12);
+  leaf.rotation.set(0.3, a, 0);
+  add(leaf);
+}
+circObst(1.85, -1.2, 0.2);
+
+// Fensterbank-Unterbau (Sitzbank) – die Katze springt darauf
+bx(0.26, 0.91, 1.3, M.white, 2.08, 0.455, 0.6);
+rectObst(1.95, 2.21, 0.0, 1.2);
+
+// Spielzeug: Wollknäuel auf dem Boden (bewegt sich beim Pfoten)
+DYN.yarn = new THREE.Mesh(new THREE.SphereGeometry(0.06, 28, 20), M.yarn);
+DYN.yarn.position.set(-1.15, 0.06, -0.25);
+add(DYN.yarn);
+
+// Wand-Uhr als Detail
+const clock = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.03, 40), M.white);
+clock.rotation.x = Math.PI / 2;
+clock.position.set(-0.6, 2.4, ROOM.z0 + 0.02);
+add(clock);
+
+
+// ---------- Die Katze (prozedural aus Ellipsoiden, Kapseln und Segmenten) ----------
+const CAT_SCALE = 1.1;                       // Gesamtgröße der Katze (1.0 = echte Hauskatze)
+
+const furTex = furTexture('#cf8a48', '#7a4219', '#f0c08a', true);
+const furTexLeg = furTexture('#cf8a48', '#7a4219', '#f0c08a', false);   // Beine ohne Streifen (wirken sonst wie Würste)
+const furTexW = furTexture('#f3eee6', '#c9bfb1', '#ffffff', false);
+const furBump = furBumpTexture();
+const CM = {
+  fur: new THREE.MeshPhysicalMaterial({ map: furTex, bumpMap: furBump, bumpScale: 0.6, roughness: 0.8, sheen: 0.6, sheenRoughness: 0.45, sheenColor: new THREE.Color(0xffd9a6) }),
+  legFur: new THREE.MeshPhysicalMaterial({ map: furTexLeg, bumpMap: furBump, bumpScale: 0.6, roughness: 0.8, sheen: 0.6, sheenRoughness: 0.45, sheenColor: new THREE.Color(0xffd9a6) }),
+  white: new THREE.MeshPhysicalMaterial({ map: furTexW, bumpMap: furBump, bumpScale: 0.5, roughness: 0.85, sheen: 0.5, sheenRoughness: 0.5, sheenColor: new THREE.Color(0xffffff) }),
+  eye: new THREE.MeshPhysicalMaterial({ color: 0xd49a2c, roughness: 0.12, clearcoat: 1, clearcoatRoughness: 0.03, emissive: 0x3a1f00, emissiveIntensity: 0.08 }),
+  pupil: new THREE.MeshStandardMaterial({ color: 0x050505, roughness: 0.3 }),
+  glint: new THREE.MeshBasicMaterial({ color: 0xffffff }),
+  nose: new THREE.MeshStandardMaterial({ color: 0xe38f8f, roughness: 0.5 }),
+  innerEar: new THREE.MeshStandardMaterial({ color: 0xf0b2ad, roughness: 0.7 }),
+  whisker: new THREE.LineBasicMaterial({ color: 0xf5f0e6, transparent: true, opacity: 0.75 }),
+};
+
+function catPart(geo, mat, parent, x = 0, y = 0, z = 0) {
+  const m = new THREE.Mesh(geo, mat);
+  m.position.set(x, y, z);
+  m.castShadow = true;
+  m.receiveShadow = true;
+  parent.add(m);
+  return m;
+}
+function catEllipsoid(rx, ry, rz, mat, parent, x, y, z) {
+  const m = catPart(new THREE.SphereGeometry(1, 28, 20), mat, parent, x, y, z);
+  m.scale.set(rx, ry, rz);
+  return m;
+}
+function catGroup(parent, x, y, z) {
+  const g = new THREE.Group();
+  g.position.set(x, y, z);
+  parent.add(g);
+  return g;
+}
+
+function createCat() {
+  const root = new THREE.Group();
+  root.scale.setScalar(CAT_SCALE);
+  scene.add(root);
+
+  // Rumpf (Drehpunkt = Mitte des Brustkorbs)
+  const spine = catGroup(root, 0, 0.215, 0);
+  catEllipsoid(0.071, 0.08, 0.19, CM.fur, spine, 0, 0.0, -0.01);       // Rumpf in einem Stück (wenige Nähte)
+  const chest = catEllipsoid(0.069, 0.077, 0.08, CM.fur, spine, 0, -0.002, 0.12);   // Schultern/Brust
+  catEllipsoid(0.04, 0.042, 0.044, CM.white, spine, 0, -0.035, 0.16);  // weiße Brust
+
+  // Hals und Kopf
+  const neck = catGroup(spine, 0, 0.04, 0.14);
+  catEllipsoid(0.05, 0.055, 0.06, CM.fur, neck, 0, 0.0, 0.0);
+  const head = catGroup(neck, 0, 0.07, 0.07);
+  catEllipsoid(0.066, 0.062, 0.068, CM.fur, head, 0, 0, 0);            // Schädel
+  catEllipsoid(0.035, 0.03, 0.03, CM.fur, head, -0.042, -0.025, 0.03); // Wangen
+  catEllipsoid(0.035, 0.03, 0.03, CM.fur, head, 0.042, -0.025, 0.03);
+  catEllipsoid(0.034, 0.024, 0.032, CM.white, head, 0, -0.035, 0.06);  // Schnauze
+  catEllipsoid(0.012, 0.009, 0.008, CM.nose, head, 0, -0.012, 0.094);  // Nase
+  const jaw = catGroup(head, 0, -0.045, 0.04);                         // Unterkiefer
+  catEllipsoid(0.022, 0.016, 0.024, CM.white, jaw, 0, -0.012, 0.02);
+
+  // Augen (Gruppe pro Auge, damit das Blinzeln einfach skaliert werden kann)
+  const eyes = [];
+  for (const s of [-1, 1]) {
+    const eye = catGroup(head, s * 0.032, 0.01, 0.06);
+    catEllipsoid(0.023, 0.025, 0.013, CM.eye, eye, 0, 0, 0);
+    catEllipsoid(0.0075, 0.0195, 0.005, CM.pupil, eye, 0, 0, 0.0158);
+    catEllipsoid(0.0042, 0.0042, 0.0025, CM.glint, eye, 0.008, 0.009, 0.0185);
+    eyes.push(eye);
+  }
+
+  // Ohren (Dreieck) mit heller Innenseite
+  const ears = [];
+  for (const s of [-1, 1]) {
+    const ear = catGroup(head, s * 0.045, 0.052, -0.01);
+    ear.rotation.z = -s * 0.35;
+    const outer = catPart(new THREE.ConeGeometry(0.034, 0.066, 3, 1), CM.fur, ear, 0, 0.033, 0);
+    outer.scale.set(1, 1, 0.6);
+    const inner = catPart(new THREE.ConeGeometry(0.02, 0.048, 3, 1), CM.innerEar, ear, 0, 0.03, 0.006);
+    inner.scale.set(1, 1, 0.4);
+    ears.push(ear);
+  }
+
+  // Schnurrhaare
+  const wpos = [];
+  for (const s of [-1, 1]) for (let i = 0; i < 3; i++) {
+    const y0 = -0.03 + i * 0.008, y1 = -0.03 + i * 0.014 + 0.01;
+    wpos.push(s * 0.03, y0, 0.075, s * 0.125, y1, 0.1 + i * 0.004);
+  }
+  for (let i = 0; i < wpos.length; i += 6) {
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(wpos.slice(i, i + 6), 3));
+    head.add(new THREE.Line(geo, CM.whisker));
+  }
+
+  // Schwanz: Kette aus Segmenten, Drehpunkt an der Schwanzwurzel
+  const tailBase = catGroup(spine, 0, -0.01, -0.16);
+  tailBase.rotation.x = -1.15;
+  const tailSegs = [];
+  let parentSeg = tailBase;
+  const NSEG = 9;
+  for (let i = 0; i < NSEG; i++) {
+    const seg = catGroup(parentSeg, 0, i === 0 ? 0 : 0.03, 0);
+    const r0 = 0.026 - i * 0.0014, r1 = 0.026 - (i + 1) * 0.0014;
+    catPart(new THREE.CylinderGeometry(r1, r0, 0.03, 10), CM.fur, seg, 0, 0.015, 0);
+    tailSegs.push(seg);
+    parentSeg = seg;
+  }
+
+  // Beine: Vorderbein (Schulter -> Ellenbogen -> Pfote) und Hinterbein (Hüfte -> Knie -> Sprunggelenk)
+  function frontLeg(s) {
+    const hip = catGroup(spine, s * 0.052, -0.047, 0.11);
+    catEllipsoid(0.021, 0.045, 0.024, CM.legFur, hip, 0, -0.045, 0);
+    const knee = catGroup(hip, 0, -0.085, 0);
+    catEllipsoid(0.016, 0.036, 0.018, CM.legFur, knee, 0, -0.04, 0);
+    catEllipsoid(0.026, 0.015, 0.034, CM.white, knee, 0, -0.068, 0.012);
+    return { hip, knee };
+  }
+  function hindLeg(s) {
+    const hip = catGroup(spine, s * 0.055, -0.04, -0.085);
+    catEllipsoid(0.034, 0.05, 0.04, CM.legFur, hip, 0, -0.05, 0.01);
+    const knee = catGroup(hip, 0, -0.095, 0);
+    catEllipsoid(0.02, 0.036, 0.02, CM.legFur, knee, 0, -0.035, -0.008);
+    catEllipsoid(0.027, 0.016, 0.036, CM.white, knee, 0, -0.07, 0.01);
+    return { hip, knee };
+  }
+  const legs = { frontL: frontLeg(-1), frontR: frontLeg(1), hindL: hindLeg(-1), hindR: hindLeg(1) };
+
+  // Gefüllter Rückgabewert: alle Gelenke, die die Animation braucht
+  return { root, spine, chest, neck, head, jaw, eyes, ears, tailBase, tailSegs, legs };
+}
+
+
+// ---------- Wegfindung (Raster + A*, danach Glätten) ----------
+const CAT_R = 0.15;                              // Platzbedarf der Katze in m
+const NAV = { x0: ROOM.x0, z0: ROOM.z0, cs: 0.05 };
+NAV.nx = Math.round((ROOM.x1 - ROOM.x0) / NAV.cs);
+NAV.nz = Math.round((ROOM.z1 - ROOM.z0) / NAV.cs);
+
+// freie Stelle? (exakter Test, auch für Sichtlinien und Zielpunkte)
+function isFreeXZ(x, z) {
+  if (x < ROOM.x0 + CAT_R || x > ROOM.x1 - CAT_R || z < ROOM.z0 + CAT_R || z > ROOM.z1 - 0.2) return false;
+  for (const r of OBST.rects) {
+    if (x > r.x0 - CAT_R && x < r.x1 + CAT_R && z > r.z0 - CAT_R && z < r.z1 + CAT_R) return false;
+  }
+  for (const c of OBST.circles) {
+    if ((x - c.x) ** 2 + (z - c.z) ** 2 < (c.r + CAT_R) ** 2) return false;
+  }
+  return true;
+}
+NAV.free = new Uint8Array(NAV.nx * NAV.nz);
+for (let j = 0; j < NAV.nz; j++) for (let i = 0; i < NAV.nx; i++) {
+  const x = NAV.x0 + (i + 0.5) * NAV.cs, z = NAV.z0 + (j + 0.5) * NAV.cs;
+  NAV.free[j * NAV.nx + i] = isFreeXZ(x, z) ? 1 : 0;
+}
+function cellIJ(x, z) {
+  return [clamp(Math.floor((x - NAV.x0) / NAV.cs), 0, NAV.nx - 1), clamp(Math.floor((z - NAV.z0) / NAV.cs), 0, NAV.nz - 1)];
+}
+// nächste freie Zelle um einen Punkt suchen (falls Ziel in einem Hindernis liegt)
+function nearestFreeCell(x, z) {
+  const [i0, j0] = cellIJ(x, z);
+  for (let rad = 0; rad < 40; rad++) {
+    for (let dj = -rad; dj <= rad; dj++) for (let di = -rad; di <= rad; di++) {
+      if (Math.max(Math.abs(di), Math.abs(dj)) !== rad) continue;
+      const i = i0 + di, j = j0 + dj;
+      if (i < 0 || j < 0 || i >= NAV.nx || j >= NAV.nz) continue;
+      if (NAV.free[j * NAV.nx + i]) return [NAV.x0 + (i + 0.5) * NAV.cs, NAV.z0 + (j + 0.5) * NAV.cs];
+    }
+  }
+  return [x, z];
+}
+function losFree(ax, az, bx, bz) {
+  const n = Math.max(2, Math.ceil(Math.hypot(bx - ax, bz - az) / 0.03));
+  for (let k = 1; k < n; k++) {
+    const t = k / n;
+    if (!isFreeXZ(ax + (bx - ax) * t, az + (bz - az) * t)) return false;
+  }
+  return true;
+}
+// A* auf dem Raster (8 Nachbarn, keine Ecken-Schneiderei)
+function findPath(sx, sz, gx, gz) {
+  if (!isFreeXZ(sx, sz)) [sx, sz] = nearestFreeCell(sx, sz);
+  if (!isFreeXZ(gx, gz)) [gx, gz] = nearestFreeCell(gx, gz);
+  const [si, sj] = cellIJ(sx, sz), [gi, gj] = cellIJ(gx, gz);
+  const N = NAV.nx * NAV.nz;
+  const g = new Float32Array(N).fill(Infinity), came = new Int32Array(N).fill(-1), closed = new Uint8Array(N);
+  const start = sj * NAV.nx + si, goal = gj * NAV.nx + gi;
+  const h = (i, j) => { const dx = Math.abs(i - gi), dz = Math.abs(j - gj); return Math.max(dx, dz) + 0.414 * Math.min(dx, dz); };
+  const open = [{ n: start, f: h(si, sj) }];
+  g[start] = 0;
+  const DIRS = [[1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1], [1, 1, 1.414], [1, -1, 1.414], [-1, 1, 1.414], [-1, -1, 1.414]];
+  let found = false;
+  let guard = 0;
+  while (open.length && guard++ < 40000) {
+    let bi = 0;
+    for (let k = 1; k < open.length; k++) if (open[k].f < open[bi].f) bi = k;
+    const cur = open[bi].n;
+    open[bi] = open[open.length - 1]; open.pop();
+    if (closed[cur]) continue;
+    closed[cur] = 1;
+    if (cur === goal) { found = true; break; }
+    const ci = cur % NAV.nx, cj = (cur - ci) / NAV.nx;
+    for (const [di, dj, cost] of DIRS) {
+      const ni = ci + di, nj = cj + dj;
+      if (ni < 0 || nj < 0 || ni >= NAV.nx || nj >= NAV.nz) continue;
+      const nn = nj * NAV.nx + ni;
+      if (!NAV.free[nn] || closed[nn]) continue;
+      if (di !== 0 && dj !== 0 && (!NAV.free[cj * NAV.nx + ni] || !NAV.free[nj * NAV.nx + ci])) continue;
+      const ng = g[cur] + cost;
+      if (ng < g[nn]) {
+        g[nn] = ng; came[nn] = cur;
+        open.push({ n: nn, f: ng + h(ni, nj) });
+      }
+    }
+  }
+  if (!found) return [[sx, sz], [gx, gz]];          // kein Weg: direkt versuchen
+  const cells = [];
+  for (let c = goal; c !== -1; c = came[c]) cells.push(c);
+  cells.reverse();
+  const pts = cells.map(c => {
+    const i = c % NAV.nx, j = (c - i) / NAV.nx;
+    return [NAV.x0 + (i + 0.5) * NAV.cs, NAV.z0 + (j + 0.5) * NAV.cs];
+  });
+  pts[0] = [sx, sz];
+  pts[pts.length - 1] = [gx, gz];
+  // Glätten: so weit wie möglich geradeaus gehen, wenn frei
+  const out = [pts[0]];
+  let a = 0;
+  while (a < pts.length - 1) {
+    let b = pts.length - 1;
+    while (b > a + 1 && !losFree(pts[a][0], pts[a][1], pts[b][0], pts[b][1])) b--;
+    out.push(pts[b]);
+    a = b;
+  }
+  return out;
+}
+
+// ---------- Oberflächen (für Gegenstände, die fallen) ----------
+function surfaceHeight(x, z) {
+  if (x > -2.2 && x < 1.3 && z > -2.5 && z < -1.86) return COUNTER_TOP;
+  if (x > -2.2 && x < -1.57 && z > -1.86 && z < -0.6) return COUNTER_TOP;
+  if (x > -0.6 && x < 0.6 && z > -0.1 && z < 0.7) return TABLE.top;
+  if (x > 1.95 && x < 2.21 && z > 0.0 && z < 1.2) return SILL_Y;
+  return 0;
+}
+
+// ---------- bewegliche Gegenstände: Wollknäuel und Äpfel ----------
+const yarnState = { vx: 0, vz: 0 };
+function updateYarn(dt) {
+  const m = DYN.yarn;
+  const sp = Math.hypot(yarnState.vx, yarnState.vz);
+  if (sp < 1e-3) return;
+  const px = m.position.x, pz = m.position.z;
+  const nx = px + yarnState.vx * dt, nz = pz + yarnState.vz * dt;
+  if (isFreeXZ(nx, nz)) {                       // frei: einfach weiterrollen
+    m.position.set(nx, m.position.y, nz);
+  } else if (isFreeXZ(nx, pz)) {                // Wand/Möbel in z: an z abprallen
+    m.position.x = nx; yarnState.vz *= -0.4;
+  } else if (isFreeXZ(px, nz)) {                // Wand/Möbel in x: an x abprallen
+    m.position.z = nz; yarnState.vx *= -0.4;
+  } else {
+    yarnState.vx *= -0.4; yarnState.vz *= -0.4;
+  }
+  // Rollen: Drehachse senkrecht zur Bewegung
+  const ang = (sp * dt) / 0.06;
+  m.rotateOnWorldAxis(new THREE.Vector3(-yarnState.vz, 0, yarnState.vx).normalize(), ang);
+  const f = Math.exp(-1.6 * dt);
+  yarnState.vx *= f; yarnState.vz *= f;
+  if (Math.hypot(yarnState.vx, yarnState.vz) < 0.01) { yarnState.vx = 0; yarnState.vz = 0; }
+}
+function pushYarn(dirX, dirZ, speed) {
+  const l = Math.hypot(dirX, dirZ) || 1;
+  yarnState.vx = dirX / l * speed; yarnState.vz = dirZ / l * speed;
+}
+function knockApple(apple, dirX, dirZ, speed) {
+  const l = Math.hypot(dirX, dirZ) || 1;
+  apple.active = true;
+  apple.vel.set(dirX / l * speed, 0.6, dirZ / l * speed);
+}
+function updateApples(dt) {
+  for (const ap of DYN.apples) {
+    const m = ap.mesh;
+    if (!ap.active) continue;
+    const r = 0.04;
+    ap.vel.y -= 9.8 * dt;
+    const prevY = m.position.y;
+    m.position.addScaledVector(ap.vel, dt);
+    // Landung auf Oberfläche (Theke, Tisch, Fensterbank, Boden)
+    const h = surfaceHeight(m.position.x, m.position.z);
+    if (ap.vel.y < 0 && prevY - r >= h - 1e-4 && m.position.y - r <= h) {
+      m.position.y = h + r;
+      ap.vel.y = -ap.vel.y * 0.3;
+      if (Math.abs(ap.vel.y) < 0.25) ap.vel.y = 0;
+      ap.vel.x *= 0.7; ap.vel.z *= 0.7;
+    }
+    if (m.position.y < r) { m.position.y = r; ap.vel.y = 0; ap.vel.x *= 0.6; ap.vel.z *= 0.6; }
+    m.rotateOnWorldAxis(new THREE.Vector3(-ap.vel.z, 0, ap.vel.x).normalize(), Math.hypot(ap.vel.x, ap.vel.z) * dt / r || 0);
+    // Ruhe auf dem Boden: nach 10 s zurück in die Schale
+    if (ap.vel.lengthSq() < 1e-4 && m.position.y <= r + 1e-3) {
+      ap.rest = (ap.rest || 0) + dt;
+      if (ap.rest > 10) { ap.active = false; ap.rest = 0; m.position.copy(ap.home); m.rotation.set(0, 0, 0); }
+    }
+  }
+}
+// Äpfel anfangs ohne Bewegung
+DYN.apples.forEach(ap => { ap.active = false; ap.vel = new THREE.Vector3(); });
+
+// ---------- Katze: Pose, Gangart, Kopf, Schwanz, Augen ----------
+const cat = createCat();
+const CAT = {
+  x: 0, y: 0, z: 0, yaw: 0, wantYaw: 0,
+  speed: 0, gait: 0, phase: 0, trot: false,
+  mode: 'stand', jumping: false, lookAt: null, lookW: 0,
+  blinkT: 0, nextBlink: 2.5, wag: 0,
+};
+const POSE_NEUTRAL = { spine: 0, spineY: 0, neck: 0, head: 0, headYaw: 0, headRoll: 0, jaw: 0, tail: -1.15, curl: 0, sway: 0.25, gaitOn: 1,
+  fLp: 0, fLk: 0, fRp: 0, fRk: 0, hLp: 0, hLk: 0, hRp: 0, hRk: 0, earTw: 0 };
+const POSES = {
+  stand: {},
+  walk: {},
+  trot: {},
+  sit: { spine: -0.75, spineY: -0.09, neck: 0.55, fLp: 0.75, fRp: 0.75, hLp: -0.75, hLk: 1.3, hRp: -0.75, hRk: 1.3, tail: 0.2, curl: -0.1, sway: 0.12, gaitOn: 0 },
+  loaf: { spine: 0.1, spineY: -0.04, fLp: -1.05, fRp: -1.05, fLk: 0.25, fRk: 0.25, hLp: -1.3, hLk: 1.7, hRp: -1.3, hRk: 1.7, tail: -0.15, curl: -0.3, sway: 0.08, gaitOn: 0 },
+  jump: { spine: -0.25, fLp: -0.9, fRp: -0.9, fLk: 0.25, fRk: 0.25, hLp: 0.75, hRp: 0.75, hLk: -0.15, hRk: -0.15, tail: -0.4, sway: 0.05, gaitOn: 0 },
+  eat: { neck: 0.5, head: 0.65, tail: -1.0, gaitOn: 0 },
+  drink: { neck: 0.6, head: 0.9, tail: -1.0, gaitOn: 0 },
+  sniff: { neck: -0.15, head: -0.35, tail: -1.0, gaitOn: 0 },
+  paw: { fRp: -0.95, fRk: 0.45, neck: -0.05, tail: -0.9, gaitOn: 0 },
+  groom: { fRp: -1.2, fRk: 1.0, head: 0.3, headYaw: -0.55, tail: -0.6, gaitOn: 0 },
+};
+const P = { ...POSE_NEUTRAL };       // aktuelle, geglättete Pose
+let animT = 0;
+
+function legTerms(off) {
+  const a = TAU * (CAT.phase + off);
+  return { p: -0.5 * Math.sin(a), k: 0.75 * Math.max(0, Math.cos(a)) };
+}
+
+function animateCat(dt) {
+  animT += dt;
+  const T = Object.assign({}, POSE_NEUTRAL, POSES[CAT.mode] || {});
+  for (const k in P) P[k] = damp(P[k], T[k], 7, dt);
+
+  // Gangart
+  const moving = CAT.speed > 0.02;
+  const gTarget = moving ? clamp(CAT.speed / 0.4, 0, 1) : 0;
+  CAT.gait = damp(CAT.gait, gTarget, 6, dt);
+  CAT.phase = (CAT.phase + dt * CAT.speed * 3.6) % 1;
+  const gw = P.gaitOn * CAT.gait;
+  const offs = CAT.trot ? { fL: 0, hR: 0, fR: 0.5, hL: 0.5 } : { fL: 0, hL: 0.25, fR: 0.5, hR: 0.75 };
+  const fL = legTerms(offs.fL), fR = legTerms(offs.fR), hL = legTerms(offs.hL), hR = legTerms(offs.hR);
+
+  const bob = 0.006 * gw * (1 - Math.cos(TAU * 2 * CAT.phase)) / 2;
+  cat.spine.position.y = 0.215 + P.spineY + bob;
+  cat.spine.rotation.x = P.spine;
+  const chestBreath = 1 + 0.015 * Math.sin(animT * 2.1);
+  cat.chest.scale.set(0.069, 0.077 * chestBreath, 0.08);
+
+  cat.neck.rotation.x = P.neck;
+  // Kopf: Posen plus Blick zum Ziel (CAT.lookAt, Weltkoordinaten)
+  let hy = P.headYaw, hp = P.head;
+  if (CAT.lookAt) {
+    const dx = CAT.lookAt.x - CAT.x, dz = CAT.lookAt.z - CAT.z, dy = CAT.lookAt.y - (CAT.y + 0.33 * CAT_SCALE);
+    const rel = clamp(angDiff(CAT.yaw, Math.atan2(dx, dz)), -1.2, 1.2);
+    const horiz = Math.hypot(dx, dz);
+    const pitch = clamp(Math.atan2(-dy, horiz), -0.5, 0.7);
+    CAT.lookW = damp(CAT.lookW, 1, 5, dt);
+    hy = lerp(hy, rel, CAT.lookW);
+    hp = lerp(hp, pitch, CAT.lookW);
+  } else CAT.lookW = damp(CAT.lookW, 0, 5, dt);
+  cat.head.rotation.set(hp, hy, P.headRoll);
+  // Nicken beim Kauen/Trinken
+  const chew = (CAT.mode === 'eat' || CAT.mode === 'drink') ? Math.max(0, Math.sin(animT * 11)) * 0.18 : 0;
+  cat.jaw.rotation.x = P.jaw + chew;
+  // Nase wackeln beim Schnüffeln
+  if (CAT.mode === 'sniff') cat.head.rotation.y += Math.sin(animT * 14) * 0.04;
+
+  // Beine
+  const legs = cat.legs;
+  legs.frontL.hip.rotation.x = P.fLp + fL.p * gw;
+  legs.frontL.knee.rotation.x = P.fLk + fL.k * gw;
+  legs.frontR.hip.rotation.x = P.fRp + fR.p * gw;
+  legs.frontR.knee.rotation.x = P.fRk + fR.k * gw;
+  legs.hindL.hip.rotation.x = P.hLp + hL.p * gw;
+  legs.hindL.knee.rotation.x = P.hLk + hL.k * gw;
+  legs.hindR.hip.rotation.x = P.hRp + hR.p * gw;
+  legs.hindR.knee.rotation.x = P.hRk + hR.k * gw;
+
+  // Schwanz: Wurzel hebt/senkt sich, Segmente wedeln und krümmen sich
+  cat.tailBase.rotation.x = P.tail;
+  const wag = CAT.wag;
+  for (let i = 0; i < cat.tailSegs.length; i++) {
+    const seg = cat.tailSegs[i];
+    seg.rotation.x = P.curl + 0.02 + 0.035 * i;     // Schwanz rundet sich nach oben
+    seg.rotation.y = Math.sin(animT * (2.0 + wag * 3) - i * 0.6) * (P.sway + wag * 0.35);
+  }
+
+  // Augen blinzeln
+  CAT.nextBlink -= dt;
+  if (CAT.nextBlink <= 0) { CAT.blinkT = 0.16; CAT.nextBlink = 2.2 + R() * 3.2; }
+  let bl = 0;
+  if (CAT.blinkT > 0) {
+    CAT.blinkT -= dt;
+    bl = Math.sin(clamp(1 - CAT.blinkT / 0.16, 0, 1) * Math.PI);
+  }
+  for (const e of cat.eyes) e.scale.y = 1 - 0.9 * bl;
+
+  // Ohren zucken hin und wieder
+  const twitch = Math.sin(animT * 9) > 0.995 ? 0.12 : 0;
+  cat.ears[0].rotation.x = twitch; cat.ears[1].rotation.x = -twitch;
+
+  // Weltposition
+  cat.root.position.set(CAT.x, CAT.y, CAT.z);
+  cat.root.rotation.y = CAT.yaw;
+}
+
+
+// ---------- Verhalten der Katze (Koroutinen: jeder Schritt läuft über Frames) ----------
+const S = { dt: 0 };
+const USER = { x: 0, z: 1.55 };                       // Stelle vor dem Benutzer (Kamera)
+CAT.x = 1.2; CAT.z = 1.2; CAT.yaw = CAT.wantYaw = Math.PI;
+CAT.activity = 'Frei unterwegs';
+
+function* waitSec(sec) {
+  let t = 0;
+  while (t < sec) { t += S.dt; yield; }
+}
+function* holdMode(mode, sec, label) {
+  CAT.mode = mode;
+  CAT.activity = label;
+  yield* waitSec(sec);
+  CAT.mode = 'stand';
+}
+// Läuft einen Pfad (Liste von [x,z]); Geschwindigkeit in m/s
+function* walkPath(pts, speed) {
+  CAT.trot = speed > 0.6;
+  for (let k = 1; k < pts.length; k++) {
+    const tx = pts[k][0], tz = pts[k][1];
+    for (;;) {
+      const dx = tx - CAT.x, dz = tz - CAT.z;
+      const d = Math.hypot(dx, dz);
+      if (d < 1e-3) break;
+      CAT.wantYaw = Math.atan2(dx, dz);
+      const err = Math.abs(angDiff(CAT.yaw, CAT.wantYaw));
+      const f = clamp(1 - err / 1.3, 0.12, 1);          // beim Drehen langsamer
+      const step = speed * f * S.dt;
+      CAT.speed = speed * f;
+      if (step >= d) { CAT.x = tx; CAT.z = tz; break; }
+      CAT.x += dx / d * step;
+      CAT.z += dz / d * step;
+      yield;
+    }
+  }
+  CAT.speed = 0;
+}
+// Sprung (Bogen) von A nach B
+function* jumpTo(tx, ty, tz, dur, arc, finalYaw) {
+  CAT.jumping = true;
+  CAT.mode = 'jump';
+  CAT.speed = 0;
+  const sx = CAT.x, sy = CAT.y, sz = CAT.z;
+  const yaw = Math.atan2(tx - sx, tz - sz);
+  CAT.yaw = CAT.wantYaw = yaw;
+  let t = 0;
+  while (t < dur) {
+    t += S.dt;
+    const u = Math.min(1, t / dur);
+    CAT.x = lerp(sx, tx, u);
+    CAT.z = lerp(sz, tz, u);
+    CAT.y = lerp(sy, ty, u) + 4 * arc * u * (1 - u);
+    yield;
+  }
+  CAT.x = tx; CAT.y = ty; CAT.z = tz;
+  CAT.jumping = false;
+  CAT.mode = 'stand';
+  if (finalYaw !== undefined) CAT.wantYaw = finalYaw;
+}
+// Hinweg zu einer Stelle, dort ausrichten und eine Aktion ausführen
+function* goAndDo(sx, sz, yawFace, label, action) {
+  CAT.activity = `Geht zu ${label} …`;
+  yield* walkPath(findPath(CAT.x, CAT.z, sx, sz), 0.5);
+  CAT.wantYaw = yawFace;
+  yield* waitSec(0.5);
+  yield* action();
+}
+
+// Aktivitäten (Gegenstände in der Küche)
+const SPOT = {
+  food:  { x: FOOD.x, z: FOOD.z - 0.35, yaw: 0 },
+  water: { x: WATER.x, z: WATER.z - 0.35, yaw: 0 },
+  yarn:  { x: -0.85, z: -0.25, yaw: -Math.PI / 2 },
+  trash: { x: -1.35, z: 0.0, yaw: -Math.PI / 2 },
+  fridge:{ x: 1.2, z: -1.3, yaw: Math.atan2(1.825 - 1.2, -2.0 + 1.3) },
+  groom: { x: -1.0, z: -0.9, yaw: 0 },
+  loaf:  { x: 1.4, z: 0.4, yaw: Math.PI / 2 },
+};
+
+function* actFood() {
+  yield* goAndDo(SPOT.food.x, SPOT.food.z, SPOT.food.yaw, 'dem Futternapf',
+    () => holdMode('eat', 6, 'Frisst'));
+}
+function* actWater() {
+  yield* goAndDo(SPOT.water.x, SPOT.water.z, SPOT.water.yaw, 'dem Wassernapf',
+    () => holdMode('drink', 4, 'Trinkt'));
+}
+function* actYarn() {
+  yield* goAndDo(SPOT.yarn.x, SPOT.yarn.z, SPOT.yarn.yaw, 'dem Wollknäuel', function* () {
+    CAT.mode = 'paw';
+    CAT.activity = 'Spielt mit dem Wollknäuel';
+    yield* waitSec(1.6);
+    pushYarn(DYN.yarn.position.x - CAT.x, DYN.yarn.position.z - CAT.z, 0.8);   // Knäuel rollt weg
+    yield* waitSec(0.8);
+    CAT.mode = 'stand';
+  });
+}
+function* actTrash() {
+  yield* goAndDo(SPOT.trash.x, SPOT.trash.z, SPOT.trash.yaw, 'dem Mülleimer',
+    () => holdMode('sniff', 3, 'Schnüffelt am Mülleimer'));
+}
+function* actFridge() {
+  yield* goAndDo(SPOT.fridge.x, SPOT.fridge.z, SPOT.fridge.yaw, 'dem Kühlschrank',
+    () => holdMode('sniff', 3, 'Schnüffelt am Kühlschrank'));
+}
+function* actGroom() {
+  yield* goAndDo(SPOT.groom.x, SPOT.groom.z, SPOT.groom.yaw, 'einer ruhigen Ecke',
+    () => holdMode('groom', 4, 'Putzt sich'));
+}
+function* actLoaf() {
+  yield* goAndDo(SPOT.loaf.x, SPOT.loaf.z, SPOT.loaf.yaw, 'dem Teppich',
+    () => holdMode('loaf', 7, 'Liegt auf dem Teppich'));
+}
+function* actCounter() {
+  CAT.activity = 'Springt auf die Arbeitsplatte';
+  yield* walkPath(findPath(CAT.x, CAT.z, 0.3, -1.25), 0.5);
+  CAT.wantYaw = Math.PI;
+  yield* waitSec(0.3);
+  yield* jumpTo(0.3, COUNTER_TOP, -2.42, 0.9, 0.55, 0);
+  yield* holdMode('sniff', 2.0, 'Schnüffelt am Obstkorb');
+  CAT.activity = 'Stupst einen Apfel an';
+  CAT.mode = 'paw';
+  yield* waitSec(0.7);
+  knockApple(DYN.apples[0], 0, 1, 0.9);            // Apfel rollt von der Theke
+  CAT.mode = 'stand';
+  CAT.lookAt = DYN.apples[0].mesh.position;
+  CAT.activity = 'Schaut dem Apfel nach';
+  yield* waitSec(2.2);
+  CAT.lookAt = null;
+  yield* jumpTo(0.3, 0, -1.3, 0.8, 0.35, 0);
+}
+function* actWindow() {
+  CAT.activity = 'Springt zum Fenster';
+  yield* walkPath(findPath(CAT.x, CAT.z, 1.55, 0.6), 0.5);
+  CAT.wantYaw = Math.PI / 2;
+  yield* waitSec(0.3);
+  yield* jumpTo(2.0, SILL_Y, 0.6, 0.75, 0.3, Math.PI / 2);
+  CAT.mode = 'sit';
+  CAT.lookAt = { x: 3.2, y: 1.2, z: 0.6 };
+  CAT.activity = 'Schaut aus dem Fenster';
+  yield* waitSec(6);
+  CAT.lookAt = null;
+  CAT.mode = 'stand';
+  yield* jumpTo(1.55, 0, 0.6, 0.75, 0.3, -Math.PI / 2);
+}
+function* actRandomWalk() {
+  CAT.activity = 'Streift durch die Küche';
+  let tx = 0, tz = 0, tries = 0;
+  do {
+    tx = rand(ROOM.x0 + 0.4, ROOM.x1 - 0.4);
+    tz = rand(ROOM.z0 + 0.4, 1.8);
+    tries++;
+  } while (!isFreeXZ(tx, tz) && tries < 80);
+  yield* walkPath(findPath(CAT.x, CAT.z, tx, tz), 0.5);
+}
+
+const ACTS = [
+  { name: 'food', w: 3, run: actFood },
+  { name: 'water', w: 2, run: actWater },
+  { name: 'yarn', w: 2, run: actYarn },
+  { name: 'trash', w: 1, run: actTrash },
+  { name: 'fridge', w: 1, run: actFridge },
+  { name: 'groom', w: 2, run: actGroom },
+  { name: 'loaf', w: 2, run: actLoaf },
+  { name: 'counter', w: 2, run: actCounter },
+  { name: 'window', w: 2, run: actWindow },
+  { name: 'walk', w: 2, run: actRandomWalk },
+];
+function pickAct(exclude) {
+  const total = ACTS.reduce((s, a, i) => s + (i === exclude ? 0 : a.w), 0);
+  let r = R() * total;
+  for (let i = 0; i < ACTS.length; i++) {
+    if (i === exclude) continue;
+    r -= ACTS[i].w;
+    if (r <= 0) return i;
+  }
+  return 0;
+}
+function* roamBrain() {
+  let last = -1;
+  for (;;) {
+    last = pickAct(last);
+    yield* ACTS[last].run();
+    CAT.activity = 'Frei unterwegs';
+    yield* waitSec(0.6 + R() * 1.2);
+  }
+}
+
+// Test-/Konsolenhilfe: katze.go('counter') startet eine bestimmte Aktivität
+let pendingGo = -1;
+function* forcedBrain(i) { yield* ACTS[i].run(); yield* roamBrain(); }
+// Klick: Katze kommt zum Benutzer, bleibt 5 s, geht dann wieder frei umher
+function* summonSeq() {
+  CAT.activity = 'Kommt zu dir …';
+  CAT.wag = 0.3;
+  if (CAT.y > 0.05) {                                 // von Theke/Fensterbank herunterspringen
+    if (CAT.z < -1.9) yield* jumpTo(CAT.x, 0, -1.3, 0.8, 0.35, 0);
+    else yield* jumpTo(1.55, 0, CAT.z, 0.75, 0.3, -Math.PI / 2);
+  }
+  yield* walkPath(findPath(CAT.x, CAT.z, USER.x, USER.z), 0.8);
+  CAT.wag = 0;
+  const cam = camera.position;
+  CAT.wantYaw = Math.atan2(cam.x - CAT.x, cam.z - CAT.z);
+  CAT.mode = 'sit';
+  CAT.lookAt = cam;
+  let t = 0;
+  while (t < 5) {
+    t += S.dt;
+    CAT.activity = `Bei dir – noch ${Math.max(0, 5 - t).toFixed(1)} s`;
+    yield;
+  }
+  CAT.lookAt = null;
+  CAT.mode = 'stand';
+  CAT.activity = 'Frei unterwegs';
+}
+
+// ---------- Eingabe ----------
+let summonQueued = false;
+let summonGen = null;
+function requestSummon() {
+  if (summonGen || summonQueued) return;              // während des Besuchs ignorieren
+  summonQueued = true;
+  const pulse = document.createElement('div');        // kurzer visueller Hinweis
+  pulse.style.cssText = 'position:fixed;left:50%;bottom:24px;transform:translateX(-50%);padding:6px 12px;border-radius:999px;background:rgba(20,18,16,.6);color:#fff;font:14px system-ui;pointer-events:none;transition:opacity .6s';
+  pulse.textContent = 'Miau! 🐾';
+  document.body.appendChild(pulse);
+  setTimeout(() => { pulse.style.opacity = '0'; }, 900);
+  setTimeout(() => pulse.remove(), 1600);
+}
+renderer.domElement.addEventListener('pointerdown', requestSummon);
+renderer.domElement.addEventListener('wheel', e => {
+  camera.fov = clamp(camera.fov + e.deltaY * 0.02, 32, 64);   // Mausrad: Zoom über das Sichtfeld
+  camera.updateProjectionMatrix();
+  e.preventDefault();
+}, { passive: false });
+window.addEventListener('resize', () => {
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+});
+
+// ---------- Hauptschleife ----------
+let brain = roamBrain();
+let lastT = performance.now();
+function frame(now) {
+  requestAnimationFrame(frame);
+  const dt = Math.min(0.05, Math.max(0, (now - lastT) / 1000));
+  lastT = now;
+  S.dt = dt;
+
+  if (pendingGo >= 0 && !CAT.jumping && !summonGen) {
+    const i = pendingGo;
+    pendingGo = -1;
+    if (brain) brain.return();
+    brain = forcedBrain(i);
+  }
+  // Klick verarbeiten (nicht während eines Sprungs, dann danach)
+  if (summonQueued && !CAT.jumping) {
+    summonQueued = false;
+    if (brain) { brain.return(); brain = null; }
+    CAT.mode = 'stand'; CAT.lookAt = null; CAT.speed = 0; CAT.trot = false;
+    summonGen = summonSeq();
+  }
+  if (summonGen) {
+    if (summonGen.next().done) { summonGen = null; brain = roamBrain(); }
+  } else {
+    brain.next();
+  }
+
+  // Drehen (Gegenstände und Ziel) und Gangart
+  if (!CAT.jumping) {
+    const maxTurn = 6.0 * dt;
+    CAT.yaw += clamp(angDiff(CAT.yaw, CAT.wantYaw), -maxTurn, maxTurn);
+  }
+  updateYarn(dt);
+  updateApples(dt);
+  animateCat(dt);
+  if (CAT.mode === 'paw') {                        // Pfote tippt (nach der Pose, damit es nicht überschrieben wird)
+    const tap = Math.max(0, Math.sin(animT * 8));
+    cat.legs.frontR.hip.rotation.x -= 0.3 * tap;
+    cat.legs.frontR.knee.rotation.x += 0.25 * tap;
+  }
+  statusEl.textContent = CAT.activity;
+  renderer.render(scene, camera);
+}
+requestAnimationFrame(now => { lastT = now; frame(now); });
+
+// Für Tests und Konsole
+window.katze = {
+  summon: requestSummon,
+  cam: camera,
+  go: name => { pendingGo = ACTS.findIndex(a => a.name === name); },
+  pose: () => ({ mode: CAT.mode, Pspine: +P.spine.toFixed(3), spineRot: +cat.spine.rotation.x.toFixed(3), hindLhip: +cat.legs.hindL.hip.rotation.x.toFixed(3), frontLhip: +cat.legs.frontL.hip.rotation.x.toFixed(3), gaitOn: +P.gaitOn.toFixed(2) }),
+  status: () => ({ x: +CAT.x.toFixed(2), y: +CAT.y.toFixed(2), z: +CAT.z.toFixed(2), mode: CAT.mode, activity: CAT.activity, jumping: CAT.jumping, speed: +CAT.speed.toFixed(2) }),
+};
+statusEl.textContent = CAT.activity;
+</script>
+</body>
+</html>

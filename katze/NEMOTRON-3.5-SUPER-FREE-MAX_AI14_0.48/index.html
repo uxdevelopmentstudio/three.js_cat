@@ -1,0 +1,457 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NEMOTRON-3.5-SUPER-FREE-MAX - Realistische Katze in der Küche</title>
+<style>
+  body { margin: 0; overflow: hidden; background: #1a1a2e; font-family: system-ui, sans-serif; }
+  #ui {
+    position: absolute; top: 15px; left: 15px; color: #fff;
+    background: rgba(0,0,0,0.45); padding: 12px 16px; border-radius: 10px;
+    pointer-events: none; user-select: none; line-height: 1.5; font-size: 15px;
+    backdrop-filter: blur(6px); border: 1px solid rgba(255,255,255,0.12);
+  }
+  #ui b { color: #ffd166; }
+  #click { position: absolute; top: 15px; right: 15px; color: #fff; font-size: 14px;
+    background: rgba(255,209,102,0.15); padding: 8px 14px; border-radius: 20px;
+    border: 1px solid rgba(255,209,102,0.4); pointer-events: none; }
+</style>
+</head>
+<body>
+<div id="ui">
+  <b>NEMOTRON-3.5-SUPER-FREE-MAX</b><br>
+  Klicke die Katze, damit sie zu Dir kommt (5 Sek.).<br>
+  Danach streift sie frei durch die Küche und nutzt Gegenstände.
+</div>
+<div id="click">KATZE ANKLICKEN</div>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+let scene, camera, renderer, controls;
+let cat, catParts = {};
+let mixer, walkAction, idleAction;
+let clock = new THREE.Clock();
+
+const kitchenBounds = { x: 11, z: 11 };
+const objects = [];
+let state = 'wandering'; // wandering | goingToUser | atUser | interacting
+let stateTimer = 0;
+let currentTarget = new THREE.Vector3();
+let interactTarget = null;
+
+const USER_HEIGHT = 1.6;
+
+init();
+animate();
+
+function init() {
+  scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x222831);
+  scene.fog = new THREE.Fog(0x222831, 6, 26);
+
+  camera = new THREE.PerspectiveCamera(55, window.innerWidth / window.innerHeight, 0.1, 100);
+  camera.position.set(0, 2.6, 7);
+
+  renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  document.body.appendChild(renderer.domElement);
+
+  controls = new OrbitControls(camera, renderer.domElement);
+  controls.enableDamping = true;
+  controls.target.set(0, 0.9, 0);
+  controls.minDistance = 2; controls.maxDistance = 14;
+
+  // Lights
+  const amb = new THREE.AmbientLight(0xffffff, 0.55);
+  scene.add(amb);
+  const sun = new THREE.DirectionalLight(0xffe6cc, 1.1);
+  sun.position.set(6, 8, 4);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.camera.left = -12; sun.shadow.camera.right = 12;
+  sun.shadow.camera.top = 12; sun.shadow.camera.bottom = -12;
+  sun.shadow.camera.near = 0.5; sun.shadow.camera.far = 30;
+  scene.add(sun);
+  const fill = new THREE.PointLight(0x4f9dff, 0.5);
+  fill.position.set(-6, 3, -4);
+  scene.add(fill);
+
+  // Kitchen
+  buildKitchen();
+
+  // Cat
+  buildCat();
+
+  // Interaction objects
+  addObject(new THREE.Vector3(-4, 0, -3), 0xe74c3c, 'Apfel');        // apple bowl area
+  addObject(new THREE.Vector3(4, 0, -2), 0x3498db, 'Flasche');       // bottle
+  addObject(new THREE.Vector3(0, 0, 4), 0xf1c40f, 'Napf');           // bowl
+  addObject(new THREE.Vector3(5, 0, 4), 0x9b59b6, 'Kartoffel');      // object
+  addObject(new THREE.Vector3(-5, 0, 4), 0x2ecc71, 'Brokkoli');      // object
+
+  window.addEventListener('resize', onResize);
+  window.addEventListener('pointerdown', onPointerDown);
+}
+
+function buildKitchen() {
+  // Floor (tiles)
+  const floorGeo = new THREE.PlaneGeometry(24, 24);
+  const floorMat = new THREE.MeshStandardMaterial({ color: 0xdddddd, roughness: 0.4 });
+  const floor = new THREE.Mesh(floorGeo, floorMat);
+  floor.rotation.x = -Math.PI / 2;
+  floor.receiveShadow = true;
+  scene.add(floor);
+
+  // Tile grid lines
+  const grid = new THREE.GridHelper(24, 24, 0xaaaaaa, 0xcccccc);
+  grid.position.y = 0.01;
+  scene.add(grid);
+
+  // Walls
+  const wallMat = new THREE.MeshStandardMaterial({ color: 0xf5efe0, roughness: 0.7 });
+  const wall = (x, y, z, rx, ry, w, h, d) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), wallMat);
+    m.position.set(x, y, z);
+    m.rotation.set(rx, ry, 0);
+    m.castShadow = true; m.receiveShadow = true;
+    scene.add(m); return m;
+  };
+  wall(0, 1.5, -12, 0, 0, 26, 3, 0.4);   // back
+  wall(0, 1.5, 12, 0, 0, 26, 3, 0.4);    // front
+  wall(-13, 1.5, 0, 0, Math.PI/2, 26, 3, 0.4); // left
+  wall(13, 1.5, 0, 0, Math.PI/2, 26, 3, 0.4);  // right
+
+  // Counter
+  const counterMat = new THREE.MeshStandardMaterial({ color: 0xbfb7a1, roughness: 0.5 });
+  const ctop = new THREE.Mesh(new THREE.BoxGeometry(14, 0.1, 2.6), counterMat);
+  ctop.position.set(0, 0.9, 3.6); ctop.castShadow = ctop.receiveShadow = true; scene.add(ctop);
+  const cbody = new THREE.Mesh(new THREE.BoxGeometry(13.4, 0.85, 2.2), new THREE.MeshStandardMaterial({color:0x8d7a66}));
+  cbody.position.set(0, 0.47, 3.6); cbody.castShadow = cbody.receiveShadow = true; scene.add(cbody);
+  // cabinet doors
+  for (let i = -3; i <= 3; i += 2) {
+    const d = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.75, 0.2), new THREE.MeshStandardMaterial({color:0x5d4a3a}));
+    d.position.set(i*2.35, 0.47, 4.75); d.receiveShadow = true; scene.add(d);
+    const h = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 0.12), new THREE.MeshStandardMaterial({color:0xd4af37}));
+    h.position.set(i*2.35+0.75, 0.47, 4.86); scene.add(h);
+  }
+
+  // Sink
+  const sink = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.12, 1.6), new THREE.MeshStandardMaterial({color:0x6c7a89, metalness:0.6, roughness:0.2}));
+  sink.position.set(3, 0.96, 3.6); sink.receiveShadow = true; scene.add(sink);
+  const tap = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.5), new THREE.MeshStandardMaterial({color:0xbdc3c7, metalness:0.7}));
+  tap.position.set(3, 1.3, 3.6); tap.rotation.x = Math.PI/2; scene.add(tap);
+
+  // Stove
+  const stove = new THREE.Mesh(new THREE.BoxGeometry(3, 0.85, 2.4), new THREE.MeshStandardMaterial({color:0x34495e}));
+  stove.position.set(-3.5, 0.47, 3.6); stove.castShadow = stove.receiveShadow = true; scene.add(stove);
+  const hob = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.05, 1.8), new THREE.MeshStandardMaterial({color:0x1a1a1a}));
+  hob.position.set(-3.5, 0.88, 3.6); scene.add(hob);
+  [-0.8, 0.8].forEach(x => [-0.7, 0.7].forEach(z => {
+    const b = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.06), new THREE.MeshStandardMaterial({color:0x222}));
+    b.position.set(-3.5+x, 0.92, 3.6+z); scene.add(b);
+  }));
+
+  // Fridge
+  const fridge = new THREE.Mesh(new THREE.BoxGeometry(2.2, 2.1, 2.4), new THREE.MeshStandardMaterial({color:0xecf0f1}));
+  fridge.position.set(8, 1.05, -4); fridge.castShadow = fridge.receiveShadow = true; scene.add(fridge);
+  const fh = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.05, 2.5), new THREE.MeshStandardMaterial({color:0x95a5a6}));
+  fh.position.set(8, 2.05, -4); scene.add(fh);
+  const fh2 = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.5, 2.5), new THREE.MeshStandardMaterial({color:0xd4af37}));
+  fh2.position.set(9.08, 1.8, -4); scene.add(fh2);
+
+  // Table + chairs
+  const tbl = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.05, 1.4), new THREE.MeshStandardMaterial({color:0x5d4037}));
+  tbl.position.set(-7, 0.9, -4); tbl.castShadow = tbl.receiveShadow = true; scene.add(tbl);
+  const tleg = (x,z)=>{ const l=new THREE.Mesh(new THREE.CylinderGeometry(0.07,0.07,0.85),new THREE.MeshStandardMaterial({color:0x4e342e}));
+    l.position.set(x,0.47,z); l.castShadow=l.receiveShadow=true; scene.add(l);};
+  tleg(-6.1,-4.8); tleg(-6.1,-3.2); tleg(-7.9,-4.8); tleg(-7.9,-3.2);
+
+  // Window on back wall
+  const win = new THREE.Mesh(new THREE.PlaneGeometry(4, 2), new THREE.MeshBasicMaterial({color:0x7ec8e3, transparent:true, opacity:0.5}));
+  win.position.set(-4, 2.4, -11.99); scene.add(win);
+}
+
+function addObject(pos, color, name) {
+  const g = Math.random() > 0.5 ? new THREE.BoxGeometry(0.45, 0.45, 0.45) : new THREE.SphereGeometry(0.3, 16, 16);
+  const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color }));
+  const y = g.parameters.radius !== undefined ? 0.3 : 0.225;
+  m.position.set(pos.x, y, pos.z);
+  m.castShadow = true; m.receiveShadow = true;
+  m.userData = { name, interact: true };
+  objects.push(m);
+  scene.add(m);
+}
+
+function buildCat() {
+  cat = new THREE.Group();
+  const fur = 0x9aa5b1;      // grey
+  const furDark = 0x717d8a;
+  const pink = 0xf4b6c2;
+  const eye = 0x111;
+  const mat = new THREE.MeshStandardMaterial({ color: fur, roughness: 0.85 });
+  const matD = new THREE.MeshStandardMaterial({ color: furDark, roughness: 0.9 });
+  const matP = new THREE.MeshStandardMaterial({ color: pink });
+  const matE = new THREE.MeshStandardMaterial({ color: eye });
+
+  // Body
+  const body = new THREE.Mesh(new THREE.SphereGeometry(0.5, 24, 16), mat);
+  body.scale.set(1, 0.75, 1.5); body.position.y = 0.42;
+  body.castShadow = body.receiveShadow = true; catParts.body = body; cat.add(body);
+
+  // Chest patch
+  const chest = new THREE.Mesh(new THREE.SphereGeometry(0.34, 20, 14), matP);
+  chest.scale.set(1, 0.9, 0.55); chest.position.set(0, 0.42, 0.62); chest.castShadow = true; cat.add(chest);
+
+  // Head
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.32, 22, 16), mat);
+  head.position.set(0, 0.82, 0.95); head.castShadow = head.receiveShadow = true; catParts.head = head; cat.add(head);
+
+  // Ears
+  const ear = (sx) => {
+    const e = new THREE.Mesh(new THREE.ConeGeometry(0.17, 0.42, 8), matD);
+    e.position.set(sx * 0.22, 1.06, 0.82); e.rotation.set(-0.35, sx * 0.25, sx * 0.45);
+    e.castShadow = true; cat.add(e); return e;
+  };
+  catParts.earL = ear(-1); catParts.earR = ear(1);
+
+  // Eyes
+  const eyeM = (sx) => {
+    const e = new THREE.Mesh(new THREE.SphereGeometry(0.065, 12, 10), matE);
+    e.position.set(sx * 0.14, 0.86, 1.18); cat.add(e); return e;
+  };
+  catParts.eyeL = eyeM(-1); catParts.eyeR = eyeM(1);
+  // pupils shine
+  const shine = (sx) => {
+    const e = new THREE.Mesh(new THREE.SphereGeometry(0.022, 8, 6), new THREE.MeshBasicMaterial({color:0xffffff}));
+    e.position.set(sx*0.145, 0.87, 1.205); cat.add(e);
+  };
+  shine(-1); shine(1);
+
+  // Nose + mouth
+  const nose = new THREE.Mesh(new THREE.SphereGeometry(0.05, 10, 8), matP);
+  nose.position.set(0, 0.79, 1.25); cat.add(nose);
+
+  // Legs
+  const leg = (x, z, side) => {
+    const l = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.065, 0.5), mat);
+    l.position.set(x, 0.18, z); l.rotation.x = side * 0.15;
+    l.castShadow = true; catParts[`leg${side}`] = l; cat.add(l);
+    const p = new THREE.Mesh(new THREE.SphereGeometry(0.105, 12, 10), matP);
+    p.position.set(x, -0.1, z); cat.add(p);
+    return l;
+  };
+  catParts.fl = leg(-0.22, 0.62, -1); // front left
+  catParts.fr = leg(0.22, 0.62, 1);   // front right
+  catParts.bl = leg(-0.22, 0.2, -1);  // back left
+  catParts.br = leg(0.22, 0.2, 1);    // back right
+
+  // Tail (chain)
+  catParts.tail = [];
+  const nSeg = 6;
+  for (let i = 0; i < nSeg; i++) {
+    const s = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.05, 0.22), matD);
+    s.position.set(0.42, 0.55 + i * 0.2, 0.42 + i * 0.14);
+    s.rotation.x = -0.4 + i * 0.06;
+    s.castShadow = true; cat.add(s); catParts.tail.push(s);
+  }
+
+  scene.add(cat);
+  cat.position.set(0, 0, 0);
+}
+
+function setCatAnimation(name) {
+  // Simple procedural animation via bobbing handled in animate; legs animated by state
+}
+
+function catWalkCycle(t) {
+  // body bob
+  const bob = Math.sin(t * 6) * 0.04;
+  catParts.body.position.y = 0.42 + bob;
+  cat.position.y = bob;
+  // legs swing
+  const swing = Math.sin(t * 6);
+  const front = 0.18 * swing;
+  const back = -0.18 * swing;
+  catParts.fl.rotation.x = 0.15 + front;
+  catParts.fr.rotation.x = 0.15 + front;
+  catParts.bl.rotation.x = 0.15 + back;
+  catParts.br.rotation.x = 0.15 + back;
+  // tail sway
+  catParts.tail.forEach((s, i) => {
+    s.rotation.x = -0.4 + i * 0.06 + Math.sin(t * 5 + i) * 0.15;
+    s.rotation.z = Math.cos(t * 4 + i) * 0.12;
+  });
+  // head follow direction slightly
+  if (catParts.head) {
+    catParts.head.rotation.y = Math.sin(t * 2) * 0.1;
+  }
+}
+
+function catIdle(t) {
+  const bob = Math.sin(t * 2.5) * 0.02;
+  catParts.body.position.y = 0.42 + bob;
+  cat.position.y = bob;
+  catParts.fl.rotation.x = 0.15; catParts.fr.rotation.x = 0.15;
+  catParts.bl.rotation.x = 0.15; catParts.br.rotation.x = 0.15;
+  catParts.tail.forEach((s, i) => {
+    s.rotation.x = -0.4 + i * 0.06 + Math.sin(t * 2 + i) * 0.08;
+    s.rotation.z = 0;
+  });
+  catParts.head.rotation.y = Math.sin(t * 1.5) * 0.08;
+}
+
+function pickRandomPoint() {
+  const x = (Math.random() - 0.5) * 2 * kitchenBounds.x;
+  const z = (Math.random() - 0.5) * 2 * kitchenBounds.z;
+  return new THREE.Vector3(x, 0, z);
+}
+
+function pickInteractObject() {
+  if (objects.length === 0) return null;
+  return objects[Math.floor(Math.random() * objects.length)];
+}
+
+function goToUser() {
+  state = 'goingToUser';
+  currentTarget.set(camera.position.x, 0, camera.position.z);
+  // offset a bit in front of user
+  const dir = new THREE.Vector3().subVectors(cat.position, camera.position).normalize();
+  currentTarget.addScaledVector(dir, 1.6);
+  currentTarget.y = 0;
+  stateTimer = 0;
+}
+
+function startInteracting() {
+  state = 'interacting';
+  interactTarget = pickInteractObject();
+  if (interactTarget) currentTarget.copy(interactTarget.position);
+  else { state = 'wandering'; stateTimer = 0; currentTarget = pickRandomPoint(); }
+  stateTimer = 0;
+}
+
+function resumeWandering() {
+  state = 'wandering';
+  stateTimer = 0;
+  currentTarget = pickRandomPoint();
+}
+
+function updateCat(dt, t) {
+  const speed = 2.6;
+  const rotSpeed = 3.2;
+  const arrivedDist = 0.35;
+
+  // rotation toward target
+  const targetAngle = Math.atan2(currentTarget.x - cat.position.x, currentTarget.z - cat.position.z);
+  let curAngle = cat.rotation.y;
+  let diff = targetAngle - curAngle;
+  while (diff > Math.PI) diff -= Math.PI * 2;
+  while (diff < -Math.PI) diff += Math.PI * 2;
+  curAngle += diff * Math.min(1, rotSpeed * dt);
+  cat.rotation.y = curAngle;
+
+  const moving = state === 'goingToUser' || state === 'interacting' || state === 'wandering';
+  if (moving) {
+    catWalkCycle(t);
+    const step = new THREE.Vector3(0, 0, -1).applyQuaternion(cat.quaternion);
+    cat.position.addScaledVector(step, speed * dt);
+  } else {
+    catIdle(t);
+  }
+
+  // state machine
+  if (state === 'goingToUser') {
+    const d = cat.position.distanceTo(currentTarget);
+    if (d < arrivedDist) {
+      state = 'atUser'; stateTimer = 0;
+      catIdle(t);
+    }
+  } else if (state === 'atUser') {
+    catIdle(t);
+    // look at camera
+    const look = new THREE.Vector3().subVectors(camera.position, cat.position).normalize();
+    const angle = Math.atan2(look.x, look.z);
+    let diff = angle - cat.rotation.y;
+    while (diff > Math.PI) diff -= Math.PI * 2;
+    while (diff < -Math.PI) diff += Math.PI * 2;
+    cat.rotation.y += diff * Math.min(1, 2.5 * dt);
+    stateTimer += dt;
+    if (stateTimer > 5) {
+      stateTimer = 0;
+      startInteracting();
+    }
+  } else if (state === 'interacting') {
+    const d = cat.position.distanceTo(currentTarget);
+    if (d < arrivedDist || !interactTarget) {
+      stateTimer += dt;
+      catIdle(t);
+      // sniff around object
+      if (interactTarget) {
+        const angle = stateTimer * 1.5;
+        const offset = new THREE.Vector3(Math.sin(angle) * 0.9, 0, Math.cos(angle) * 0.9);
+        const desired = interactTarget.position.clone().add(offset);
+        const step = new THREE.Vector3().subVectors(desired, cat.position);
+        const move = step.clone().setLength(Math.min(speed * dt, step.length()));
+        cat.position.add(move);
+      }
+      if (stateTimer > 4) resumeWandering();
+    } else {
+      catWalkCycle(t);
+    }
+  } else { // wandering
+    stateTimer += dt;
+    const d = cat.position.distanceTo(currentTarget);
+    if (d < arrivedDist || stateTimer > 5) {
+      if (Math.random() < 0.35) startInteracting();
+      else { currentTarget = pickRandomPoint(); stateTimer = 0; }
+    }
+  }
+
+  // keep inside bounds
+  cat.position.x = THREE.MathUtils.clamp(cat.position.x, -kitchenBounds.x + 1, kitchenBounds.x - 1);
+  cat.position.z = THREE.MathUtils.clamp(cat.position.z, -kitchenBounds.z + 1, kitchenBounds.z - 1);
+}
+
+function onPointerDown(event) {
+  // raycaster to detect cat click
+  const raycaster = new THREE.Raycaster();
+  const mouse = new THREE.Vector2(
+    (event.clientX / window.innerWidth) * 2 - 1,
+    -(event.clientY / window.innerHeight) * 2 + 1
+  );
+  raycaster.setFromCamera(mouse, camera);
+  const hits = raycaster.intersectObject(cat, true);
+  if (hits.length > 0) {
+    goToUser();
+  }
+}
+
+function onResize() {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+}
+
+function animate() {
+  requestAnimationFrame(animate);
+  const dt = clock.getDelta();
+  const t = clock.getElapsedTime();
+  controls.update();
+  updateCat(dt, t);
+  renderer.render(scene, camera);
+}
+</script>
+</body>
+</html>

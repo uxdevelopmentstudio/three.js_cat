@@ -1,0 +1,768 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Katze in der Küche</title>
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;background:#cfc6b8;font-family:system-ui,-apple-system,Segoe UI,sans-serif}
+  canvas{display:block;width:100vw;height:100vh;cursor:pointer}
+  .box{position:fixed;color:#fff;background:rgba(20,18,16,.55);padding:8px 12px;border-radius:8px;font-size:14px;pointer-events:none;user-select:none}
+  #hud{left:16px;bottom:14px}
+  #hint{right:16px;top:14px;font-size:13px}
+</style>
+<script src="three.js"></script>
+</head>
+<body>
+<div id="hint" class="box">Klick irgendwo in der Küche: die Katze kommt zu dir</div>
+<div id="hud" class="box">Status: wird geladen …</div>
+<script>
+(function(){
+'use strict';
+const T = window.THREE;
+
+/* ---------------- helpers ---------------- */
+const rnd = (a,b)=>a+Math.random()*(b-a);
+const clamp = (v,a,b)=>Math.max(a,Math.min(b,v));
+const approach = (o,k,t,r)=>{ o[k] += (t-o[k])*Math.min(1,r); };
+const wrapAng = a=>{ while(a>Math.PI) a-=2*Math.PI; while(a<-Math.PI) a+=2*Math.PI; return a; };
+const lerpAng = (a,b,t)=> a + wrapAng(b-a)*t;
+
+function canvasTex(w,h,draw,repeat){
+  const c=document.createElement('canvas'); c.width=w; c.height=h;
+  const g=c.getContext('2d'); draw(g,w,h);
+  const t=new T.CanvasTexture(c);
+  t.wrapS=t.wrapT=T.RepeatWrapping;
+  if(repeat) t.repeat.set(repeat[0],repeat[1]);
+  t.colorSpace=T.SRGBColorSpace; t.anisotropy=8;
+  return t;
+}
+function speckle(g,w,h,n,cols,alpha){
+  for(let i=0;i<n;i++){
+    g.fillStyle=cols[(Math.random()*cols.length)|0];
+    g.globalAlpha=alpha*Math.random();
+    g.fillRect(Math.random()*w,Math.random()*h,2,2);
+  }
+  g.globalAlpha=1;
+}
+
+/* ---------------- renderer / scene ---------------- */
+const renderer=new T.WebGLRenderer({antialias:true});
+renderer.setPixelRatio(Math.min(window.devicePixelRatio,2));
+renderer.setSize(window.innerWidth,window.innerHeight);
+renderer.shadowMap.enabled=true;
+renderer.shadowMap.type=T.PCFSoftShadowMap;
+renderer.outputColorSpace=T.SRGBColorSpace;
+renderer.toneMapping=T.ACESFilmicToneMapping;
+renderer.toneMappingExposure=1.0;
+document.body.appendChild(renderer.domElement);
+
+const scene=new T.Scene();
+scene.background=new T.Color(0xcfc6b8);
+
+const camera=new T.PerspectiveCamera(45,window.innerWidth/window.innerHeight,0.1,100);
+camera.position.set(0,2.45,7.6);
+camera.lookAt(0,0.85,-0.8);
+
+window.addEventListener('resize',()=>{
+  camera.aspect=window.innerWidth/window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth,window.innerHeight);
+});
+
+/* ---------------- lights ---------------- */
+scene.add(new T.HemisphereLight(0xfff4e6,0x6d5c48,0.85));
+const sun=new T.DirectionalLight(0xffffff,1.6);
+sun.position.set(-2.5,5,4.5);
+sun.castShadow=true;
+sun.shadow.mapSize.set(2048,2048);
+sun.shadow.camera.left=-5; sun.shadow.camera.right=5;
+sun.shadow.camera.top=5; sun.shadow.camera.bottom=-5;
+sun.shadow.camera.near=0.5; sun.shadow.camera.far=20;
+sun.shadow.bias=-0.0006; sun.shadow.normalBias=0.02;
+scene.add(sun);
+const lampLight=new T.PointLight(0xffd9a6,9,8,2);
+lampLight.position.set(0.2,2.0,0.7);
+scene.add(lampLight);
+
+/* ---------------- materials ---------------- */
+const std=(color,rough=0.7,metal=0)=>new T.MeshStandardMaterial({color,roughness:rough,metalness:metal});
+
+const floorTex=canvasTex(512,512,(g,w,h)=>{
+  const n=4, s=w/n;
+  for(let i=0;i<n;i++)for(let j=0;j<n;j++){ g.fillStyle=((i+j)%2)?'#e9e2d5':'#ddd4c4'; g.fillRect(i*s,j*s,s,s); }
+  g.strokeStyle='#a39882'; g.lineWidth=2;
+  for(let i=0;i<=n;i++){ g.beginPath(); g.moveTo(i*s,0); g.lineTo(i*s,h); g.stroke(); g.beginPath(); g.moveTo(0,i*s); g.lineTo(w,i*s); g.stroke(); }
+  speckle(g,w,h,7000,['#7d7261','#ffffff'],0.12);
+},[7.6,5.9]);
+
+const plasterTex=canvasTex(256,256,(g,w,h)=>{
+  g.fillStyle='#f1ece1'; g.fillRect(0,0,w,h);
+  speckle(g,w,h,3500,['#cfc5b2','#ffffff'],0.25);
+},[2,1]);
+
+const subwayTex=canvasTex(512,256,(g,w,h)=>{
+  g.fillStyle='#cfcac0'; g.fillRect(0,0,w,h);
+  for(let r=0;r<2;r++){
+    const y=r*128, off=(r%2)?64:0;
+    for(let x=off-128;x<w;x+=128){ g.fillStyle='#f8f7f3'; g.fillRect(x+3,y+3,122,122); }
+  }
+},[15.2,2.4]);
+
+const graniteTex=canvasTex(256,256,(g,w,h)=>{
+  g.fillStyle='#2b2c31'; g.fillRect(0,0,w,h);
+  speckle(g,w,h,3000,['#d9d3c9','#8f8b86','#ffffff'],0.6);
+});
+
+const woodTex=canvasTex(256,256,(g,w,h)=>{
+  g.fillStyle='#c79f72'; g.fillRect(0,0,w,h);
+  for(let i=0;i<60;i++){
+    const y=Math.random()*h;
+    g.strokeStyle=`rgba(110,70,35,${0.08+Math.random()*0.2})`;
+    g.lineWidth=1+Math.random()*2;
+    g.beginPath(); g.moveTo(0,y);
+    g.bezierCurveTo(w*0.3,y+rnd(-6,6),w*0.6,y+rnd(-6,6),w,y+rnd(-3,3)); g.stroke();
+  }
+});
+
+const rugTex=canvasTex(256,256,(g,w,h)=>{
+  g.fillStyle='#8f5444'; g.fillRect(0,0,w,h);
+  g.strokeStyle='#d8b98e'; g.lineWidth=10;
+  g.strokeRect(20,20,w-40,h-40);
+  g.strokeStyle='#6c3b2f'; g.lineWidth=3; g.strokeRect(40,40,w-80,h-80);
+  speckle(g,w,h,2500,['#5b2f25','#c38f6a'],0.25);
+});
+
+const furTex=canvasTex(512,256,(g,w,h)=>{
+  g.fillStyle='#d78a45'; g.fillRect(0,0,w,h);
+  for(let i=0;i<80;i++){
+    const x=Math.random()*w;
+    g.strokeStyle=`rgba(90,44,18,${0.35+Math.random()*0.4})`;
+    g.lineWidth=2+Math.random()*7;
+    g.beginPath(); g.moveTo(x,0);
+    g.bezierCurveTo(x+rnd(-20,20),h*0.3,x+rnd(-20,20),h*0.6,x+rnd(-10,10),h); g.stroke();
+  }
+  g.fillStyle='#f4e7d3'; g.beginPath(); g.ellipse(w*0.5,h*0.93,80,26,0,0,Math.PI*2); g.fill();
+  speckle(g,w,h,9000,['#8a4a1e','#ffd9a6'],0.18);
+});
+
+const M = {
+  floor:new T.MeshStandardMaterial({map:floorTex,roughness:0.55}),
+  wall:new T.MeshStandardMaterial({map:plasterTex,roughness:0.95}),
+  ceil:std(0xf7f5f0,1),
+  tile:new T.MeshStandardMaterial({map:subwayTex,roughness:0.3}),
+  granite:new T.MeshStandardMaterial({map:graniteTex,roughness:0.22}),
+  cab:new T.MeshStandardMaterial({map:woodTex,roughness:0.6}),
+  wood:new T.MeshStandardMaterial({map:woodTex,color:0xb88a5c,roughness:0.5}),
+  steel:std(0xc9ccd2,0.3,0.85),
+  fridge:std(0xdfe3e8,0.3,0.25),
+  black:std(0x17181b,0.35,0.15),
+  glass:std(0x262b33,0.1,0.1),
+  white:std(0xf4f4f2,0.35),
+  bin:std(0x9aa0a8,0.35,0.6),
+  pot:std(0xb5673f,0.8),
+  leaf:std(0x3f7a3a,0.7),
+  bowl:std(0x3f7fd0,0.25),
+  water:std(0x7fb6e6,0.05,0.1),
+  rug:new T.MeshStandardMaterial({map:rugTex,roughness:1}),
+  shade:new T.MeshStandardMaterial({color:0xf1e6cf,roughness:0.8,side:T.DoubleSide}),
+  bulb:new T.MeshStandardMaterial({color:0xfff1c9,emissive:0xffd28a,emissiveIntensity:2.2}),
+  apple:std(0xc7302b,0.35),
+  yarn:std(0xe98fb0,0.9),
+  yarn2:std(0xf7cbdc,0.9),
+  ceram:std(0xf6f3ee,0.25),
+  // user
+  jeans:std(0x2d4469,0.9),
+  sweater:std(0x3f7f6e,0.95),
+  skin:std(0xd9ab8a,0.6),
+  hair:std(0x3a2a1f,0.9),
+  // cat
+  fur:new T.MeshStandardMaterial({map:furTex,roughness:0.82}),
+  iris:std(0x9ccc3c,0.25),
+  pupil:std(0x08080a,0.3),
+  nose:std(0xe08a95,0.5),
+  whisker:new T.LineBasicMaterial({color:0xf5f5f5,transparent:true,opacity:0.75})
+};
+
+/* ---------------- builders ---------------- */
+function P(geo,mat,parent,pos=[0,0,0],scale=[1,1,1],rot=[0,0,0]){
+  const m=new T.Mesh(geo,mat);
+  m.position.set(pos[0],pos[1],pos[2]);
+  m.scale.set(scale[0],scale[1],scale[2]);
+  m.rotation.set(rot[0],rot[1],rot[2]);
+  m.castShadow=true; m.receiveShadow=true;
+  parent.add(m); return m;
+}
+const BOX=(w,h,d)=>new T.BoxGeometry(w,h,d);
+const CYL=(rt,rb,h,s=16)=>new T.CylinderGeometry(rt,rb,h,s);
+const SPH=new T.SphereGeometry(1,28,20);
+const CAT_SPH=new T.SphereGeometry(1,28,20);
+
+function bowl(r,h,mat,x,y,z){
+  const pts=[new T.Vector2(0.001,0),new T.Vector2(r*0.4,0),new T.Vector2(r*0.7,h*0.25),new T.Vector2(r*0.95,h*0.7),new T.Vector2(r,h)];
+  const g=new T.LatheGeometry(pts,32);
+  return P(g,mat,scene,[x,y,z]);
+}
+
+/* ---- room ---- */
+const ROOM={x0:-3.8,x1:3.8,z0:-3.0,z1:2.9,h:2.7};
+P(new T.PlaneGeometry(7.6,5.9).rotateX(-Math.PI/2),M.floor,scene,[0,0,-0.05]);
+P(new T.PlaneGeometry(7.6,5.9).rotateX(Math.PI/2),M.ceil,scene,[0,ROOM.h,-0.05]);
+P(new T.PlaneGeometry(7.6,ROOM.h),M.wall,scene,[0,ROOM.h/2,ROOM.z0]);
+P(new T.PlaneGeometry(5.9,ROOM.h).rotateY(Math.PI/2),M.wall,scene,[ROOM.x0,ROOM.h/2,-0.05]);
+P(new T.PlaneGeometry(5.9,ROOM.h).rotateY(-Math.PI/2),M.wall,scene,[ROOM.x1,ROOM.h/2,-0.05]);
+P(new T.PlaneGeometry(7.6,0.6),M.tile,scene,[0,1.17,-2.99]);
+
+/* counter run along back wall */
+P(BOX(6.6,0.8,0.6),M.cab,scene,[-0.5,0.46,-2.7]);
+P(BOX(6.6,0.06,0.5),M.black,scene,[-0.5,0.03,-2.75]);
+P(BOX(6.6,0.04,0.66),M.granite,scene,[-0.5,0.88,-2.67]);
+for(let i=0;i<11;i++){
+  if(i===7) continue; // oven below hob
+  const cx=-3.5+0.6*i;
+  P(BOX(0.56,0.7,0.02),M.cab,scene,[cx,0.46,-2.39]);
+  P(BOX(0.2,0.02,0.02),M.steel,scene,[cx,0.72,-2.36]);
+}
+P(BOX(0.56,0.66,0.02),M.black,scene,[0.7,0.42,-2.39]);
+P(BOX(0.44,0.3,0.01),M.glass,scene,[0.7,0.38,-2.38]);
+P(BOX(0.46,0.02,0.03),M.steel,scene,[0.7,0.72,-2.36]);
+
+/* sink + faucet */
+P(BOX(0.5,0.02,0.38),M.steel,scene,[-1.7,0.9,-2.7]);
+P(CYL(0.014,0.014,0.2,12),M.steel,scene,[-1.7,1.01,-2.9]);
+P(CYL(0.01,0.01,0.14,12),M.steel,scene,[-1.7,1.1,-2.82],[1,1,1],[Math.PI/2,0,0]);
+
+/* hob with burners */
+P(BOX(0.6,0.01,0.55),M.black,scene,[0.7,0.91,-2.7]);
+[[0.55,-2.85],[0.85,-2.85],[0.55,-2.55],[0.85,-2.55]].forEach(([x,z])=>{
+  P(new T.TorusGeometry(0.05,0.008,8,20),M.steel,scene,[x,0.925,z],[1,1,1],[Math.PI/2,0,0]);
+});
+P(BOX(0.6,0.12,0.5),M.steel,scene,[0.7,1.5,-2.72]);
+
+/* upper cabinets */
+P(BOX(3.4,0.7,0.34),M.cab,scene,[-2.1,1.85,-2.83]);
+P(BOX(1.8,0.7,0.34),M.cab,scene,[1.9,1.85,-2.83]);
+P(BOX(0.2,0.02,0.02),M.steel,scene,[-0.8,1.5,-2.65]);
+P(BOX(0.2,0.02,0.02),M.steel,scene,[1.4,1.5,-2.65]);
+
+/* fridge */
+P(BOX(0.75,2.0,0.7),M.fridge,scene,[3.31,1.0,-2.65]);
+P(BOX(0.76,0.01,0.01),M.black,scene,[3.31,1.35,-2.29]);
+P(BOX(0.03,0.45,0.03),M.steel,scene,[3.05,1.7,-2.27]);
+P(BOX(0.03,0.45,0.03),M.steel,scene,[3.05,1.0,-2.27]);
+
+/* plant on counter */
+P(CYL(0.12,0.09,0.22,20),M.pot,scene,[-3.1,1.0,-2.65]);
+[[0,0.25,0],[0.08,0.22,0.04],[-0.08,0.22,-0.03],[0.02,0.3,-0.08],[-0.05,0.3,0.06]].forEach(([dx,dy,dz])=>{
+  P(SPH,M.leaf,scene,[-3.1+dx,1.0+dy,-2.65+dz],[0.09,0.13,0.09]);
+});
+
+/* island */
+P(BOX(1.8,0.8,0.8),M.cab,scene,[0.2,0.46,0.7]);
+P(BOX(1.9,0.04,0.9),M.granite,scene,[0.2,0.88,0.7]);
+for(let i=0;i<3;i++) P(BOX(0.56,0.7,0.02),M.cab,scene,[-0.4+0.6*i,0.46,1.11]);
+bowl(0.2,0.09,M.ceram,0.2,0.9,0.7);
+P(SPH,M.apple,scene,[0.14,0.97,0.66],[0.04,0.04,0.04]);
+P(SPH,M.apple,scene,[0.24,0.97,0.74],[0.04,0.04,0.04]);
+P(SPH,M.apple,scene,[0.2,1.0,0.6],[0.04,0.04,0.04]);
+
+/* pendant lamp */
+P(CYL(0.003,0.003,0.5,6),M.black,scene,[0.2,2.45,0.7]);
+P(CYL(0.1,0.26,0.2,32,1,true),M.shade,scene,[0.2,2.1,0.7]);
+P(SPH,M.bulb,scene,[0.2,2.02,0.7],[0.05,0.05,0.05]);
+
+/* dining table + chairs */
+P(CYL(0.55,0.55,0.04,40),M.wood,scene,[-2.1,0.75,0.9]);
+P(CYL(0.05,0.05,0.7,16),M.wood,scene,[-2.1,0.37,0.9]);
+P(CYL(0.3,0.3,0.03,32),M.wood,scene,[-2.1,0.015,0.9]);
+P(CYL(0.04,0.03,0.12,16),M.white,scene,[-2.1,0.83,0.9]);
+function chair(x,z,ry){
+  const g=new T.Group(); g.position.set(x,0,z); g.rotation.y=ry; scene.add(g);
+  P(BOX(0.42,0.04,0.42),M.wood,g,[0,0.45,0]);
+  [[-1,-1],[1,-1],[-1,1],[1,1]].forEach(([sx,sz])=>P(CYL(0.017,0.017,0.45,10),M.wood,g,[0.18*sx,0.225,0.18*sz]));
+  P(BOX(0.42,0.42,0.03),M.wood,g,[0,0.67,-0.195]);
+  return g;
+}
+chair(-2.1,0.05,0);
+chair(-2.1,1.78,Math.PI);
+
+/* trash bin */
+P(CYL(0.2,0.18,0.55,32),M.bin,scene,[3.2,0.275,0.2]);
+P(CYL(0.2,0.2,0.02,32),M.bin,scene,[3.2,0.56,0.2]);
+
+/* pet bowls */
+bowl(0.1,0.05,M.bowl,-3.25,0,1.2);
+bowl(0.1,0.05,M.bowl,-3.25,0,0.6);
+P(new T.CircleGeometry(0.085,28),M.water,scene,[-3.25,0.035,0.6],[1,1,1],[-Math.PI/2,0,0]);
+
+/* rug + yarn */
+P(new T.PlaneGeometry(2.4,1.6).rotateX(-Math.PI/2),M.rug,scene,[0.4,0.004,1.8]);
+const yarn={x:-0.6,z:2.0,vx:0,vz:0};
+yarn.mesh=P(new T.SphereGeometry(0.06,24,18),M.yarn,scene,[yarn.x,0.06,yarn.z]);
+P(new T.TorusGeometry(0.06,0.011,8,32),M.yarn2,yarn.mesh,[0,0,0],[1,1,1],[Math.PI/2,0,0]);
+P(new T.TorusGeometry(0.06,0.011,8,32),M.yarn2,yarn.mesh,[0,0,0],[1,1,1],[0,0,Math.PI/2]);
+
+/* ---- user figure (stands at USER, faces the cat) ---- */
+const USER={x:2.4,z:1.6};
+(function buildUser(){
+  const g=new T.Group(); g.position.set(USER.x,0,USER.z); g.rotation.y=-Math.PI/2; scene.add(g);
+  [-1,1].forEach(s=>P(CYL(0.075,0.07,0.8,16),M.jeans,g,[s*0.1,0.4,0]));
+  P(new T.CapsuleGeometry(0.19,0.5,8,16),M.sweater,g,[0,1.2,0],[1,1,0.75]);
+  [-1,1].forEach(s=>{
+    P(new T.CapsuleGeometry(0.055,0.45,6,12),M.sweater,g,[s*0.25,1.2,0.02],[1,1,1],[0,0,s*0.08]);
+    P(SPH,M.skin,g,[s*0.26,0.9,0.03],[0.05,0.05,0.05]);
+  });
+  P(CYL(0.05,0.05,0.1,16),M.skin,g,[0,1.72,0]);
+  P(SPH,M.skin,g,[0,1.85,0],[0.11,0.13,0.12]);
+  P(SPH,M.hair,g,[0,1.91,-0.02],[0.12,0.09,0.125]);
+  [-1,1].forEach(s=>P(SPH,M.pupil,g,[s*0.04,1.86,0.115],[0.012,0.012,0.01]));
+})();
+
+/* ---------------- cat ---------------- */
+const catRoot=new T.Group(); scene.add(catRoot);
+const body=new T.Group(); catRoot.add(body);
+
+const torso=P(CAT_SPH,M.fur,body,[0,0.22,0],[0.12,0.11,0.24]);
+P(CAT_SPH,M.fur,body,[0,0.2,0.12],[0.115,0.105,0.12]);
+P(CAT_SPH,M.fur,body,[0.08,0.2,-0.13],[0.06,0.075,0.085]); // hind thighs
+P(CAT_SPH,M.fur,body,[-0.08,0.2,-0.13],[0.06,0.075,0.085]);
+
+const headG=new T.Group(); headG.position.set(0,0.27,0.25); body.add(headG);
+P(CAT_SPH,M.fur,headG,[0,0.0,0.03],[0.1,0.095,0.105]);
+P(CAT_SPH,M.fur,headG,[0,-0.025,0.115],[0.05,0.04,0.055]);
+P(CAT_SPH,M.nose,headG,[0,-0.005,0.168],[0.014,0.011,0.012]);
+const earMeshes=[];
+[-1,1].forEach(s=>{
+  P(new T.ConeGeometry(0.042,0.085,16),M.fur,headG,[s*0.062,0.1,0.0],[1,1,1],[0,0,-s*0.25]);
+  P(new T.ConeGeometry(0.025,0.05,12),M.nose,headG,[s*0.063,0.095,0.02],[1,1,1],[0,0,-s*0.25]);
+});
+const eyes=[];
+[-1,1].forEach(s=>{
+  const eg=new T.Group(); eg.position.set(s*0.047,0.03,0.116); headG.add(eg);
+  P(CAT_SPH,M.iris,eg,[0,0,0],[0.022,0.024,0.011]);
+  P(CAT_SPH,M.pupil,eg,[0,0,0.007],[0.007,0.02,0.006]);
+  eyes.push(eg);
+});
+[-1,1].forEach(s=>{
+  const pts=[
+    new T.Vector3(s*0.03,-0.02,0.14), new T.Vector3(s*0.14,-0.01,0.16),
+    new T.Vector3(s*0.03,-0.03,0.145),new T.Vector3(s*0.14,-0.04,0.13),
+    new T.Vector3(s*0.03,-0.02,0.14), new T.Vector3(s*0.13,-0.07,0.15)
+  ];
+  headG.add(new T.LineSegments(new T.BufferGeometry().setFromPoints(pts),M.whisker));
+});
+
+// legs (hips at y=0.19)
+const legs={};
+function makeLeg(name,x,z,thick,thin){
+  const piv=new T.Group(); piv.position.set(x,0.19,z); body.add(piv);
+  const L=0.19;
+  const leg=P(CYL(thin,thick,L,12),M.fur,piv,[0,-L/2,0]);
+  const paw=P(CAT_SPH,M.fur,piv,[0,-L-0.005,0.012],[0.032,0.02,0.045]);
+  legs[name]={piv,leg,paw,L};
+}
+makeLeg('frontL', 0.075,0.15,0.024,0.017);
+makeLeg('frontR',-0.075,0.15,0.024,0.017);
+makeLeg('hindL', 0.08,-0.15,0.03,0.02);
+makeLeg('hindR',-0.08,-0.15,0.03,0.02);
+
+// tail (7 chained segments)
+const tailBase=new T.Group(); tailBase.position.set(0,0.22,-0.23); body.add(tailBase);
+const tailSegs=[];
+{
+  let parent=tailBase;
+  for(let i=0;i<7;i++){
+    const seg=new T.Group(); seg.position.z=(i===0?0:-0.065); parent.add(seg);
+    const r=0.022-i*0.0022;
+    P(CYL(r*0.85,r,0.07,12),M.fur,seg,[0,0,-0.035],[1,1,1],[Math.PI/2,0,0]);
+    tailSegs.push(seg); parent=seg;
+  }
+}
+
+/* ---------------- navigation grid ---------------- */
+const CAT_R=0.18;
+const OBS_RECTS=[
+  {x0:-3.8,x1:2.8,z0:-3.0,z1:-2.35},   // counter
+  {x0:2.92,x1:3.7,z0:-3.0,z1:-2.3},    // fridge
+  {x0:-0.7,x1:1.1,z0:0.3,z1:1.1},      // island
+  {x0:-2.31,x1:-1.89,z0:-0.16,z1:0.26},// chair 1
+  {x0:-2.31,x1:-1.89,z0:1.57,z1:1.99}, // chair 2
+];
+const OBS_CIRC=[
+  {x:-2.1,z:0.9,r:0.55},  // table
+  {x:3.2,z:0.2,r:0.2},    // trash
+  {x:-3.25,z:1.2,r:0.12}, // food bowl
+  {x:-3.25,z:0.6,r:0.12}, // water bowl
+  {x:USER.x,z:USER.z,r:0.25},
+];
+function hitsObs(x,z,m){
+  for(const r of OBS_RECTS) if(x>r.x0-m && x<r.x1+m && z>r.z0-m && z<r.z1+m) return true;
+  for(const c of OBS_CIRC){ const dx=x-c.x,dz=z-c.z,rr=c.r+m; if(dx*dx+dz*dz<rr*rr) return true; }
+  return false;
+}
+function blockedPt(x,z,m=CAT_R){
+  if(x<ROOM.x0+m||x>ROOM.x1-m||z<ROOM.z0+m||z>ROOM.z1-m) return true;
+  return hitsObs(x,z,m);
+}
+const CELL=0.1, GX0=-3.7, GZ0=-2.8;
+const NX=75, NZ=57;
+const FREE=new Uint8Array(NX*NZ);
+const cellPos=(i,j)=>[GX0+i*CELL,GZ0+j*CELL];
+for(let i=0;i<NX;i++)for(let j=0;j<NZ;j++){ const [x,z]=cellPos(i,j); FREE[i*NZ+j]=blockedPt(x,z)?0:1; }
+
+function nearestFree(x,z){
+  const i0=Math.round((x-GX0)/CELL), j0=Math.round((z-GZ0)/CELL);
+  for(let r=0;r<=30;r++){
+    for(let di=-r;di<=r;di++)for(let dj=-r;dj<=r;dj++){
+      if(Math.max(Math.abs(di),Math.abs(dj))!==r) continue;
+      const i=i0+di, j=j0+dj;
+      if(i<0||j<0||i>=NX||j>=NZ) continue;
+      if(FREE[i*NZ+j]) return {i,j};
+    }
+  }
+  return null;
+}
+function clearLine(x0,z0,x1,z1){
+  const d=Math.hypot(x1-x0,z1-z0), n=Math.max(1,Math.ceil(d/0.05));
+  for(let k=1;k<n;k++){ const t=k/n; if(blockedPt(x0+(x1-x0)*t,z0+(z1-z0)*t)) return false; }
+  return true;
+}
+function smoothPath(pts){
+  if(pts.length<3) return pts;
+  const out=[pts[0]]; let a=0;
+  while(a<pts.length-1){
+    let b=pts.length-1;
+    while(b>a+1 && !clearLine(pts[a][0],pts[a][1],pts[b][0],pts[b][1])) b--;
+    out.push(pts[b]); a=b;
+  }
+  return out;
+}
+function findPath(sx,sz,gx,gz){
+  const s=nearestFree(sx,sz), g=nearestFree(gx,gz);
+  if(!s||!g) return null;
+  const N=NX*NZ, gi=g.i, gj=g.j;
+  const gS=new Float32Array(N).fill(1e9), came=new Int32Array(N).fill(-1), closed=new Uint8Array(N);
+  const sId=s.i*NZ+s.j, gId=gi*NZ+gj;
+  gS[sId]=0;
+  const open=[sId];
+  const hF=id=>Math.hypot(((id/NZ)|0)-gi, (id%NZ)-gj);
+  let found=false;
+  while(open.length){
+    let bi=0,bf=Infinity;
+    for(let k=0;k<open.length;k++){ const f=gS[open[k]]+hF(open[k]); if(f<bf){bf=f;bi=k;} }
+    const cur=open[bi]; open[bi]=open[open.length-1]; open.pop();
+    if(cur===gId){found=true;break;}
+    if(closed[cur]) continue;
+    closed[cur]=1;
+    const ci=(cur/NZ)|0, cj=cur%NZ;
+    for(let di=-1;di<=1;di++)for(let dj=-1;dj<=1;dj++){
+      if(!di&&!dj) continue;
+      const ni=ci+di, nj=cj+dj;
+      if(ni<0||nj<0||ni>=NX||nj>=NZ) continue;
+      const nid=ni*NZ+nj;
+      if(!FREE[nid]||closed[nid]) continue;
+      const ng=gS[cur]+((di&&dj)?1.4142:1);
+      if(ng<gS[nid]){ gS[nid]=ng; came[nid]=cur; open.push(nid); }
+    }
+  }
+  if(!found) return null;
+  const cells=[]; let c=gId;
+  while(c!==-1){ cells.push(c); if(c===sId) break; c=came[c]; }
+  cells.reverse();
+  const pts=cells.map(id=>cellPos((id/NZ)|0,id%NZ));
+  pts[0]=[sx,sz];
+  pts[pts.length-1]=[gx,gz];
+  const sm=smoothPath(pts);
+  return sm.length<2 ? [[sx,sz],[gx,gz]] : sm;
+}
+
+/* ---------------- behaviour ---------------- */
+const WALK=0.6;
+const SPOTS=[
+  {name:'Futternapf',  stand:[-2.9,1.2],  face:[-3.25,1.2], kind:'sniff', dur:4.5},
+  {name:'Wassernapf',  stand:[-2.9,0.6],  face:[-3.25,0.6], kind:'sniff', dur:3.0},
+  {name:'Wollknäuel',  stand:[-0.6,2.45], face:[-0.6,2.0],  kind:'bat',   dur:3.8},
+  {name:'Obstschale',  stand:[0.2,1.45],  face:[0.2,0.9],   kind:'sniff', dur:3.0},
+  {name:'Mülleimer',   stand:[3.2,0.85],  face:[3.2,0.2],   kind:'sniff', dur:2.5},
+  {name:'Stuhl',       stand:[-1.5,0.05], face:[-2.1,0.05], kind:'perch', perch:[-2.1,0.45,0.05], dur:4.0},
+  {name:'Kühlschrank', stand:[2.6,-1.9],  face:[3.3,-2.0],  kind:'sit',   dur:3.0},
+];
+const USER_SPOT=(()=>{ const f=nearestFree(1.5,1.6); return {x:cellPos(f.i,f.j)[0], z:cellPos(f.i,f.j)[1]}; })();
+
+const catPos={x:-1.0,y:0,z:1.6};
+let catYaw=0;
+const goal={sit:0,sniff:0,paw:0,walk:0};
+const pose={sit:0,sniff:0,paw:0,walk:0,headYaw:0};
+let phase=0, time=0;
+
+const S={
+  mode:'idle', t:1.0, path:null, pi:1, onArrive:null, heading:0,
+  act:null, jump:null, pendingSummon:false, perched:false, perchStand:null,
+  lastSpot:-1, spotName:'', summoned:false, look:null, faceT:null,
+  idleYaw:0, idleT:1.5, blinkT:2.5, blinkDur:0, hit:[false,false,false]
+};
+
+function setIdle(sec){ S.mode='idle'; S.t=sec; S.faceT=null; S.look=null; }
+
+function walkTo(tx,tz,cb){
+  const p=findPath(catPos.x,catPos.z,tx,tz);
+  if(!p) return false;
+  S.path=p; S.pi=1; S.onArrive=cb; S.mode='walk';
+  return true;
+}
+
+function startAct(dur,fn,cb){ S.mode='action'; S.act={t:0,dur,fn,cb}; }
+
+function startJump(tx,ty,tz,cb){
+  const d=Math.hypot(tx-catPos.x,tz-catPos.z);
+  S.jump={sx:catPos.x,sy:catPos.y,sz:catPos.z,tx,ty,tz,t:0,dur:Math.max(0.7,d*0.9+Math.abs(ty-catPos.y)*0.8),cb};
+  S.mode='jump';
+  S.faceT={x:tx,z:tz};
+}
+
+function hitYarn(){
+  const dx=yarn.x-catPos.x, dz=yarn.z-catPos.z, d=Math.hypot(dx,dz);
+  if(d<0.9 && d>0.001){ yarn.vx=dx/d*1.1; yarn.vz=dz/d*1.1; }
+}
+
+function batFn(t){
+  const SW=[0.7,1.6,2.5];
+  let p=0;
+  for(let i=0;i<SW.length;i++){
+    const u=(t-SW[i])/0.35;
+    if(u>=0&&u<=1){
+      p=Math.sin(u*Math.PI);
+      if(u>0.5 && !S.hit[i]){ S.hit[i]=true; hitYarn(); }
+    }
+  }
+  goal.paw=p;
+}
+
+function beginSpot(idx){
+  const sp=SPOTS[idx];
+  S.spotName=sp.name; S.summoned=false;
+  if(sp.kind==='perch'){
+    startJump(sp.perch[0],sp.perch[1],sp.perch[2],()=>{
+      S.perched=true; S.perchStand=sp.stand;
+      goal.sit=1; S.faceT={x:sp.face[0],z:sp.face[1]};
+      startAct(sp.dur,()=>{},()=>{
+        goal.sit=0; S.perched=false;
+        startJump(sp.stand[0],0,sp.stand[1],()=>setIdle(1.0));
+      });
+    });
+    return;
+  }
+  S.faceT=(sp.kind==='bat')?{x:yarn.x,z:yarn.z}:{x:sp.face[0],z:sp.face[1]};
+  if(sp.kind==='bat'){
+    S.hit=[false,false,false];
+    startAct(sp.dur,batFn,()=>{ goal.paw=0; setIdle(1.0); });
+    return;
+  }
+  startAct(sp.dur,t=>{ if(sp.kind==='sniff') goal.sniff=1; else goal.sit=1; },
+    ()=>{ goal.sniff=0; goal.sit=0; setIdle(1.0); });
+}
+
+function pickNext(){
+  S.faceT=null; S.look=null; S.summoned=false;
+  const order=[...SPOTS.keys()].filter(i=>i!==S.lastSpot).sort(()=>Math.random()-0.5);
+  for(const i of order){
+    const sp=SPOTS[i];
+    S.spotName=sp.name;
+    if(walkTo(sp.stand[0],sp.stand[1],()=>{ S.lastSpot=i; beginSpot(i); })) return;
+  }
+  // fallback: wander to a random free cell
+  for(let k=0;k<50;k++){
+    const i=(Math.random()*NX)|0, j=(Math.random()*NZ)|0;
+    if(!FREE[i*NZ+j]) continue;
+    const [x,z]=cellPos(i,j);
+    if(walkTo(x,z,()=>setIdle(rnd(0.5,1.5)))) return;
+  }
+  setIdle(1.0);
+}
+
+function summonNow(){
+  S.act=null; S.jump=null; goal.sniff=0; goal.sit=0; goal.paw=0; S.faceT=null; S.look=null;
+  S.summoned=true; S.spotName='kommt zu dir';
+  const ok=walkTo(USER_SPOT.x,USER_SPOT.z,()=>{
+    S.mode='sitUser'; S.t=5.0; S.spotName='bei dir';
+    S.faceT={x:USER.x,z:USER.z}; S.look={x:USER.x,z:USER.z};
+    goal.sit=1;
+  });
+  if(!ok) setIdle(1.0);
+}
+
+function summon(){
+  if(S.mode==='sitUser') return;
+  if(S.mode==='jump'){ S.pendingSummon=true; return; }
+  if(S.perched){
+    S.perched=false; S.act=null; goal.sit=0; goal.sniff=0;
+    startJump(S.perchStand[0],0,S.perchStand[1],()=>summonNow());
+    return;
+  }
+  summonNow();
+}
+
+function updateYarn(dt){
+  if(Math.abs(yarn.vx)+Math.abs(yarn.vz)<0.002){ yarn.vx=yarn.vz=0; return; }
+  const R=0.06;
+  let nx=yarn.x+yarn.vx*dt, nz=yarn.z+yarn.vz*dt;
+  if(nx<ROOM.x0+R||nx>ROOM.x1-R){ yarn.vx*=-0.6; nx=clamp(nx,ROOM.x0+R,ROOM.x1-R); }
+  if(nz<ROOM.z0+R||nz>ROOM.z1-R){ yarn.vz*=-0.6; nz=clamp(nz,ROOM.z0+R,ROOM.z1-R); }
+  if(hitsObs(nx,yarn.z,R)){ yarn.vx*=-0.5; nx=yarn.x; }
+  if(hitsObs(nx,nz,R)){ yarn.vz*=-0.5; nz=yarn.z; }
+  yarn.x=nx; yarn.z=nz;
+  const f=Math.exp(-2.2*dt); yarn.vx*=f; yarn.vz*=f;
+  yarn.mesh.position.set(yarn.x,0.06,yarn.z);
+  yarn.mesh.rotation.x+=yarn.vz*dt/R;
+  yarn.mesh.rotation.z-=yarn.vx*dt/R;
+}
+
+function update(dt){
+  time+=dt;
+  goal.walk = S.mode==='walk' ? goal.walk : 0;
+
+  /* state machine */
+  switch(S.mode){
+    case 'idle':
+      S.t-=dt; if(S.t<=0) pickNext();
+      break;
+    case 'walk': {
+      const P=S.path;
+      if(!P){ setIdle(0.5); break; }
+      const wp=P[S.pi];
+      const dx=wp[0]-catPos.x, dz=wp[1]-catPos.z, d=Math.hypot(dx,dz);
+      const desired=Math.atan2(dx,dz);
+      S.heading=desired;
+      const speed = Math.abs(wrapAng(desired-catYaw))<0.8 ? WALK : WALK*0.25;
+      const step=speed*dt;
+      let moving=false;
+      if(d<=step){
+        catPos.x=wp[0]; catPos.z=wp[1]; S.pi++;
+        if(S.pi>=P.length){
+          S.path=null; const cb=S.onArrive; S.onArrive=null; cb&&cb();
+        }
+      } else {
+        catPos.x+=dx/d*step; catPos.z+=dz/d*step; moving=true;
+      }
+      goal.walk = moving?1:0;
+      break;
+    }
+    case 'action':
+      S.act.t+=dt; S.act.fn(S.act.t,dt);
+      if(S.act.t>=S.act.dur){ const cb=S.act.cb; S.act=null; cb&&cb(); }
+      break;
+    case 'jump': {
+      const J=S.jump; J.t+=dt/J.dur;
+      const u=Math.min(1,J.t);
+      catPos.x=J.sx+(J.tx-J.sx)*u;
+      catPos.z=J.sz+(J.tz-J.sz)*u;
+      catPos.y=J.sy+(J.ty-J.sy)*u+Math.sin(u*Math.PI)*0.35;
+      if(u>=1){
+        S.jump=null; catPos.y=J.ty;
+        J.cb&&J.cb();
+        if(S.pendingSummon && S.mode!=='jump'){ S.pendingSummon=false; summon(); }
+      }
+      break;
+    }
+    case 'sitUser':
+      S.t-=dt;
+      if(S.t<=0){ goal.sit=0; setIdle(1.5); S.spotName='erkundet die Küche'; }
+      break;
+  }
+
+  /* yaw */
+  let desiredYaw=catYaw;
+  if(S.mode==='walk') desiredYaw=S.heading;
+  else if(S.faceT) desiredYaw=Math.atan2(S.faceT.x-catPos.x,S.faceT.z-catPos.z);
+  catYaw=lerpAng(catYaw,desiredYaw,Math.min(1,dt*6));
+  catRoot.rotation.y=catYaw;
+  catRoot.position.set(catPos.x,catPos.y,catPos.z);
+
+  /* idle head look */
+  S.idleT-=dt; if(S.idleT<=0){ S.idleYaw=rnd(-0.7,0.7); S.idleT=rnd(1.5,3); }
+  let hy=S.idleYaw;
+  if(S.look) hy=wrapAng(Math.atan2(S.look.x-catPos.x,S.look.z-catPos.z)-catYaw);
+  else if(S.mode==='walk') hy=0;
+  hy=clamp(hy,-1.2,1.2);
+
+  /* blink */
+  S.blinkT-=dt;
+  if(S.blinkT<=0){ S.blinkT=rnd(2.5,5); S.blinkDur=0.14; }
+  S.blinkDur-=dt;
+  const eyeY = S.blinkDur>0 ? 0.1 : 1;
+
+  /* smooth pose */
+  approach(goal,'sit',goal.sit,0);
+  approach(pose,'sit',goal.sit,dt*5);
+  approach(pose,'sniff',goal.sniff,dt*5);
+  approach(pose,'paw',goal.paw,dt*25);
+  approach(pose,'walk',goal.walk,dt*8);
+  approach(pose,'headYaw',hy,dt*4);
+  phase+=dt*9*pose.walk;
+
+  /* legs */
+  const sw=ph=>Math.sin(phase+ph)*0.5*pose.walk;
+  legs.frontL.piv.rotation.x=sw(0);
+  legs.frontR.piv.rotation.x=sw(Math.PI)-0.9*pose.paw;
+  legs.hindL.piv.rotation.x=sw(Math.PI)-0.7*pose.sit;
+  legs.hindR.piv.rotation.x=sw(0)-0.7*pose.sit;
+
+  /* body, head, tail, eyes */
+  body.position.y=-0.03*pose.sit+Math.abs(Math.sin(phase))*0.012*pose.walk;
+  body.rotation.x=-0.4*pose.sit;
+  torso.scale.y=0.11*(1+0.02*Math.sin(time*2.5));
+  headG.rotation.x=0.6*pose.sniff+0.4*pose.sit+Math.sin(phase*2)*0.03*pose.walk;
+  headG.rotation.y=pose.headYaw;
+  tailSegs.forEach((seg,i)=>{
+    seg.rotation.y=Math.sin(time*2.2-i*0.6)*0.12;
+    seg.rotation.x=0.08;
+  });
+  tailSegs[0].parent.rotation.x=0.35+0.08*Math.sin(time*1.4)+0.25*pose.sit;
+  eyes.forEach(e=>e.scale.y=eyeY);
+}
+function setLegLen(l,s){
+  l.leg.scale.y=s;
+  l.leg.position.y=-l.L*s/2;
+  l.paw.position.y=-l.L*s-0.005;
+}
+
+/* ---------------- HUD ---------------- */
+const hud=document.getElementById('hud');
+let lastHud='';
+function hudText(){
+  switch(S.mode){
+    case 'idle': return 'Erkundet die Küche';
+    case 'walk': return S.summoned ? 'Kommt zu dir …' : 'Läuft zu: '+S.spotName;
+    case 'action': return 'Interagiert mit: '+S.spotName;
+    case 'jump': return 'Springt …';
+    case 'sitUser': return 'Sitzt bei dir · noch '+Math.max(0,S.t).toFixed(1)+' s';
+  }
+  return '';
+}
+
+/* ---------------- input ---------------- */
+renderer.domElement.addEventListener('pointerdown',()=>summon());
+
+/* ---------------- loop ---------------- */
+let last=performance.now();
+function frame(now){
+  const dt=Math.min(0.25,(now-last)/1000); last=now;
+  updateYarn(dt);
+  update(dt);
+  const txt=hudText();
+  if(txt!==lastHud){ hud.textContent='Status: '+txt; lastHud=txt; }
+  renderer.render(scene,camera);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+/* debug/inspection hook (read-only) */
+window.catDebug={
+  state:()=>({mode:S.mode,spot:S.spotName,x:+catPos.x.toFixed(3),y:+catPos.y.toFixed(3),z:+catPos.z.toFixed(3),sit:+pose.sit.toFixed(2),user:USER_SPOT}),
+  yarn:()=>({x:+yarn.x.toFixed(3),z:+yarn.z.toFixed(3)}),
+  camera:camera
+};
+})();
+</script>
+</body>
+</html>

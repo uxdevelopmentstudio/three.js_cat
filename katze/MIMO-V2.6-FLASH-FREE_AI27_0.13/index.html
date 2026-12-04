@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Süsse realistische Katze in der Küche</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #1a1a1a; font-family: "Segoe UI", system-ui, sans-serif; }
+  #app { width: 100%; height: 100%; }
+  canvas { display: block; }
+  #hud {
+    position: fixed; top: 16px; left: 16px; z-index: 10;
+    color: #fff; pointer-events: none;
+    background: rgba(20, 18, 16, 0.62);
+    backdrop-filter: blur(8px);
+    border: 1px solid rgba(255,255,255,0.12);
+    border-radius: 14px; padding: 14px 18px; max-width: 340px;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.35);
+  }
+  #hud .title { font-size: 17px; font-weight: 700; margin-bottom: 6px; }
+  #hud .hint { font-size: 13px; opacity: 0.9; line-height: 1.45; margin-bottom: 8px; }
+  #hud .state {
+    font-size: 12.5px; font-weight: 600; color: #ffd9a0;
+    background: rgba(255, 180, 80, 0.15); border: 1px solid rgba(255,180,80,0.35);
+    border-radius: 8px; padding: 6px 10px; display: inline-block;
+  }
+  #crosshair {
+    position: fixed; bottom: 18px; right: 18px; z-index: 10;
+    color: rgba(255,255,255,0.75); font-size: 12px;
+    background: rgba(0,0,0,0.45); border-radius: 8px; padding: 8px 12px;
+    pointer-events: none; border: 1px solid rgba(255,255,255,0.1);
+  }
+  #err {
+    position: fixed; inset: 0; z-index: 100; display: none;
+    background: #2b0f0f; color: #ffb4b4; padding: 30px;
+    font-family: monospace; white-space: pre-wrap; overflow: auto;
+  }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="hud">
+  <div class="title">Katze in der Küche</div>
+  <div class="hint">Klicke auf die Katze – sie kommt zu dir, bleibt 5&nbsp;Sekunden bei dir und erkundet danach die Küche weiter.</div>
+  <div class="state" id="stateLabel">Initialisiere…</div>
+</div>
+<div id="crosshint">Doppelklick: Ansicht zurücksetzen · Ziehen mit gedrückter Maustaste: Kamerawinkel</div>
+<div id="err"></div>
+<script>
+  window.addEventListener('error', function (e) {
+    var el = document.getElementById('err');
+    el.style.display = 'block';
+    el.textContent = 'Fehler: ' + (e.message || e) + '\n' + (e.filename || '') + ':' + (e.lineno || '');
+  });
+</script>
+<script src="three.min.js"></script>
+<script src="main.js"></script>
+</body>
+</html>

@@ -1,0 +1,180 @@
+:root {
+  color-scheme: light;
+  font: 16px/1.45 "Segoe UI", system-ui, sans-serif;
+  color: #292c23;
+  background: #d8c8ae;
+  --ink: #2c3127;
+  --paper: #fff9ed;
+  --soft-paper: rgb(255 249 237 / 93%);
+  --edge: rgb(255 255 250 / 66%);
+  --control: #354c3a;
+  --gutter: clamp(16px, 3vw, 44px);
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+body { margin: 0; }
+button, a { -webkit-tap-highlight-color: transparent; }
+button { font: inherit; cursor: pointer; }
+button:focus-visible, a:focus-visible, canvas:focus-visible {
+  outline: 3px solid #fff0b5;
+  outline-offset: 4px;
+}
+
+.scene {
+  position: relative;
+  isolation: isolate;
+  width: 100%;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+}
+
+#view {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: radial-gradient(ellipse at 36% 36%, #efe2c8, #b7a181);
+  cursor: pointer;
+}
+#view:focus-visible { outline-offset: -5px; }
+
+.scene-header {
+  position: absolute;
+  inset: var(--gutter) var(--gutter) auto;
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  pointer-events: none;
+}
+
+h1 {
+  margin: 0;
+  padding: 7px 22px 12px;
+  border: 1px solid var(--edge);
+  border-radius: 21px;
+  background: var(--soft-paper);
+  box-shadow: 0 5px 24px #32271918;
+  font: italic 500 clamp(36px, 5.2vw, 58px)/1.04 Georgia, serif;
+  letter-spacing: -.08em;
+  color: var(--control);
+}
+
+.info {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  border: 1px solid var(--edge);
+  border-radius: 50%;
+  color: var(--control);
+  background: var(--soft-paper);
+  box-shadow: 0 5px 24px #32271918;
+  pointer-events: auto;
+}
+.info span { font: italic 600 22px Georgia, serif; }
+
+.dock {
+  position: absolute;
+  bottom: max(var(--gutter), env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(560px, calc(100% - 2 * var(--gutter)));
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 9px 9px 9px 18px;
+  border: 1px solid var(--edge);
+  border-radius: 19px;
+  background: var(--soft-paper);
+  box-shadow: 0 5px 32px #30271e29;
+}
+
+.scene-message {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 12px;
+}
+
+.lamp {
+  width: 8px;
+  height: 8px;
+  flex: 0 0 8px;
+  border-radius: 50%;
+  background: #58744e;
+  box-shadow: 0 0 0 4px #58744e22;
+}
+
+.scene[data-state="approach"] .lamp {
+  background: #a87038;
+  box-shadow: 0 0 0 4px #a8703829;
+}
+
+.message-text p { margin: 0; }
+#scene-status { font-weight: 650; line-height: 1.25; }
+#scene-hint { margin-top: 3px; color: #53584c; font-size: .875rem; line-height: 1.3; }
+
+.timer {
+  flex: 0 0 auto;
+  padding: 3px 9px;
+  border-radius: 9px;
+  background: #e0e8d7;
+  color: #344a35;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.call {
+  min-height: 48px;
+  flex: 0 0 auto;
+  padding: 0 19px;
+  border: 1px solid #ffffff20;
+  border-radius: 12px;
+  color: var(--paper);
+  background: var(--control);
+  font-size: .9375rem;
+  font-weight: 650;
+}
+.call:hover:enabled { background: #45604a; }
+.call:active:enabled { background: #2a3e2e; }
+.call:disabled { background: #dce2d3; color: #4d5a49; cursor: default; }
+
+dialog {
+  max-width: min(500px, calc(100% - 32px));
+  padding: 30px;
+  border: 1px solid #e6ddcb;
+  border-radius: 21px;
+  color: var(--ink);
+  background: var(--paper);
+  box-shadow: 0 20px 60px #221b174d;
+}
+dialog::backdrop { background: #27231e66; }
+dialog h2 { margin: 0 30px 16px 0; font: 500 1.8rem/1.15 Georgia, serif; }
+dialog .close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  width: 38px;
+  height: 38px;
+  border: 0;
+  border-radius: 50%;
+  background: #e8ecde;
+  color: var(--control);
+  font-size: 1.5rem;
+}
+.credits { margin: 0; padding-left: 1.2em; }
+.credits li + li { margin-top: 9px; }
+.credits a { color: #345142; text-underline-offset: .13em; }
+dialog :focus-visible { outline-color: #547355; }
+
+@media (max-width: 530px) {
+  h1 { padding: 5px 15px 9px; border-radius: 15px; }
+  .dock { gap: 8px; padding: 8px 8px 8px 12px; }
+  .scene-message { position: relative; gap: 8px; flex-wrap: wrap; }
+  .lamp { width: 6px; height: 6px; flex-basis: 6px; }
+  .message-text { flex: 1; }
+  .call { min-height: 46px; padding: 0 11px; }
+  .timer { padding: 1px 6px; font-size: .875rem; }
+}

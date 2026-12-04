@@ -1,0 +1,503 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#f2eee6">
+<title>Küchenpfoten</title>
+<style>
+  :root { color-scheme: light; --ink:#253835; --muted:#667872; --cream:#f5f0e7; --glass:rgba(250,248,242,.86); --line:rgba(53,72,66,.11); }
+  * { box-sizing:border-box; }
+  html,body { width:100%; height:100%; margin:0; overflow:hidden; background:#e7e4dc; font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif; color:var(--ink); }
+  #stage { position:fixed; inset:0; }
+  #stage canvas { display:block; width:100%; height:100%; }
+  .hud { position:fixed; z-index:2; pointer-events:none; }
+  .brand { top:24px; left:26px; display:flex; align-items:center; gap:13px; padding:11px 17px 11px 11px; border:1px solid rgba(255,255,255,.75); border-radius:18px; background:var(--glass); box-shadow:0 8px 28px rgba(35,49,42,.12); backdrop-filter:blur(12px); }
+  .mark { width:43px; height:43px; display:grid; place-items:center; border-radius:14px; color:#fff; background:#c78359; font-size:22px; box-shadow:inset 0 1px 0 rgba(255,255,255,.3); }
+  .brand h1 { margin:0; font-family:Georgia,"Times New Roman",serif; font-size:20px; line-height:1.05; font-weight:600; letter-spacing:-.35px; }
+  .brand p { margin:5px 0 0; color:var(--muted); font-size:10px; letter-spacing:1.6px; text-transform:uppercase; font-weight:650; }
+  .status { top:27px; right:27px; display:flex; align-items:center; gap:9px; padding:11px 15px; border:1px solid rgba(255,255,255,.8); border-radius:999px; background:var(--glass); box-shadow:0 8px 28px rgba(35,49,42,.11); backdrop-filter:blur(12px); color:#394e47; font-size:12px; font-weight:650; letter-spacing:.15px; }
+  .dot { width:8px; height:8px; flex:0 0 auto; border-radius:50%; background:#88a878; box-shadow:0 0 0 4px rgba(136,168,120,.17); }
+  .hint { bottom:23px; left:50%; transform:translateX(-50%); display:flex; align-items:center; gap:10px; width:max-content; max-width:calc(100vw - 32px); padding:12px 17px; border:1px solid rgba(255,255,255,.76); border-radius:999px; background:var(--glass); box-shadow:0 8px 28px rgba(35,49,42,.13); backdrop-filter:blur(12px); color:#40534d; font-size:12px; font-weight:570; }
+  .hint .paw { font-size:17px; color:#b97651; }
+  #loading, #problem { position:fixed; z-index:5; inset:0; display:grid; place-items:center; padding:24px; text-align:center; background:linear-gradient(145deg,#f3efe7,#dfe6df); }
+  #loading .card, #problem .card { max-width:420px; padding:28px 32px; border:1px solid rgba(255,255,255,.9); border-radius:22px; background:rgba(255,255,255,.72); box-shadow:0 20px 60px rgba(35,49,42,.12); }
+  #loading h2, #problem h2 { margin:0 0 8px; font:600 25px Georgia,serif; }
+  #loading p, #problem p { margin:0; color:#667872; font-size:14px; line-height:1.6; }
+  .loader { width:24px; height:24px; margin:18px auto 0; border:2px solid #c8d1c7; border-top-color:#c78359; border-radius:50%; animation:spin .8s linear infinite; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  .hidden { display:none !important; }
+  @media (max-width:600px) {
+    .brand { top:12px; left:12px; gap:9px; padding:8px 12px 8px 8px; border-radius:15px; }
+    .mark { width:36px; height:36px; border-radius:11px; font-size:19px; }
+    .brand h1 { font-size:17px; }
+    .brand p { font-size:8px; letter-spacing:1.2px; }
+    .status { top:14px; right:12px; padding:9px 11px; font-size:10px; }
+    .hint { bottom:12px; padding:10px 14px; font-size:11px; }
+  }
+</style>
+</head>
+<body>
+<div id="stage" aria-label="Interaktive 3D-Küche mit Katze"></div>
+<header class="hud brand">
+  <div class="mark" aria-hidden="true">🐾</div>
+  <div><h1>Küchenpfoten</h1><p>Ein kleiner Besuch zuhause</p></div>
+</header>
+<div class="hud status"><span class="dot"></span><span id="statusText">Die Küche wird vorbereitet …</span></div>
+<div class="hud hint"><span class="paw">✦</span><span>Klick irgendwo hin — die Katze kommt zu dir.</span></div>
+<div id="loading"><div class="card"><h2>Ein Plätzchen wird frei …</h2><p>Die Katze schaut sich schon einmal in der Küche um.</p><div class="loader"></div></div></div>
+<div id="problem" class="hidden"><div class="card"><h2>Die Küche bleibt dunkel</h2><p>Three.js konnte nicht geladen werden. Bitte öffne diese Datei mit Internetverbindung erneut.</p></div></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/0.149.0/three.min.js" onerror="document.getElementById('loading').classList.add('hidden');document.getElementById('problem').classList.remove('hidden')"></script>
+<script>
+(() => {
+  if (!window.THREE) {
+    document.getElementById('loading').classList.add('hidden');
+    document.getElementById('problem').classList.remove('hidden');
+    return;
+  }
+
+  const THREE = window.THREE;
+  const stage = document.getElementById('stage');
+  const statusText = document.getElementById('statusText');
+  const loading = document.getElementById('loading');
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color('#dce5e0');
+  scene.fog = new THREE.Fog('#dce5e0', 19, 36);
+
+  const camera = new THREE.PerspectiveCamera(39, window.innerWidth / window.innerHeight, 0.1, 80);
+  camera.position.set(12.6, 13.4, 18.2);
+  camera.lookAt(0, 1.05, -0.65);
+
+  const renderer = new THREE.WebGLRenderer({ antialias:true, alpha:false });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.outputEncoding = THREE.sRGBEncoding;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.08;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  stage.appendChild(renderer.domElement);
+
+  const hemi = new THREE.HemisphereLight('#fff9eb', '#87938a', 1.55);
+  scene.add(hemi);
+  const sun = new THREE.DirectionalLight('#fff1d7', 3.0);
+  sun.position.set(-5.5, 11, 6);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.camera.left = -12; sun.shadow.camera.right = 12;
+  sun.shadow.camera.top = 11; sun.shadow.camera.bottom = -10;
+  sun.shadow.bias = -0.00025;
+  sun.shadow.normalBias = 0.025;
+  sun.target.position.set(0, 0, -1);
+  scene.add(sun, sun.target);
+  const fill = new THREE.DirectionalLight('#d7e4ef', 0.8);
+  fill.position.set(8, 7, 2);
+  scene.add(fill);
+
+  const mat = (color, roughness=0.78, metalness=0) => new THREE.MeshStandardMaterial({ color, roughness, metalness });
+  const mats = {
+    wall:mat('#e7e2d5'), side:mat('#d8ded5'), trim:mat('#f6f1e7'),
+    cabinet:mat('#829183'), cabinetLight:mat('#aeb9a7'), cabinetDark:mat('#66766b'),
+    wood:mat('#b98258'), woodLight:mat('#d1a478'), woodDark:mat('#805a43'),
+    brass:mat('#bb9360',0.35,0.65), metal:mat('#a9b1ac',0.28,0.72),
+    oven:mat('#303b3a',0.28,0.25), black:mat('#202a29',0.23,0.2),
+    glass:mat('#607c7b',0.2,0.15), cream:mat('#f0e7d5'), white:mat('#faf6eb'),
+    green:mat('#62836a'), green2:mat('#8fa77b'), terracotta:mat('#ba7957'),
+    pink:mat('#d88b86'), fur:mat('#d6a06b'), furLight:mat('#e8c99b'),
+    furDark:mat('#986544'), eye:mat('#b57838',0.2), pupil:mat('#182321',0.13),
+    rug:mat('#aab7a8'), rugEdge:mat('#758b7c')
+  };
+
+  function box(parent, w,h,d, material, x,y,z, cast=true, receive=true) {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w,h,d), material);
+    mesh.position.set(x,y,z); mesh.castShadow=cast; mesh.receiveShadow=receive; parent.add(mesh); return mesh;
+  }
+  function sphere(parent, material, x,y,z, sx,sy,sz, segments=24) {
+    const mesh = new THREE.Mesh(new THREE.SphereGeometry(1,segments,Math.max(12,Math.floor(segments*.7))),material);
+    mesh.position.set(x,y,z); mesh.scale.set(sx,sy,sz); mesh.castShadow=true; mesh.receiveShadow=true; parent.add(mesh); return mesh;
+  }
+  function cylinder(parent, top,bottom,height,material,x,y,z,segments=24) {
+    const mesh = new THREE.Mesh(new THREE.CylinderGeometry(top,bottom,height,segments),material);
+    mesh.position.set(x,y,z); mesh.castShadow=true; mesh.receiveShadow=true; parent.add(mesh); return mesh;
+  }
+  function tube(parent, points, material, radius=0.015, segments=20) {
+    const curve=new THREE.CatmullRomCurve3(points.map(p=>new THREE.Vector3(p[0],p[1],p[2])));
+    const mesh=new THREE.Mesh(new THREE.TubeGeometry(curve,segments,radius,6,false),material);
+    mesh.castShadow=true; parent.add(mesh); return mesh;
+  }
+  function flatTexture(kind) {
+    const c=document.createElement('canvas'); c.width=512; c.height=512;
+    const g=c.getContext('2d');
+    if (kind==='floor') {
+      g.fillStyle='#cbbda9'; g.fillRect(0,0,512,512);
+      const colors=['#ded5c5','#d8cdbc','#d4c8b5','#e2d9ca','#d7cbbb'];
+      for(let y=0;y<2;y++) for(let x=0;x<2;x++) {
+        const xx=x*256, yy=y*256;
+        g.fillStyle=colors[(x+y*2)%colors.length]; g.fillRect(xx+3,yy+3,250,250);
+        g.fillStyle='rgba(255,255,255,.16)'; g.fillRect(xx+7,yy+7,242,4);
+        for(let i=0;i<32;i++) {
+          const px=xx+12+Math.random()*230, py=yy+12+Math.random()*230;
+          g.fillStyle=i%2?'rgba(117,100,80,.035)':'rgba(255,255,255,.08)';
+          g.fillRect(px,py,2+Math.random()*12,1+Math.random()*2);
+        }
+      }
+    } else {
+      g.fillStyle='#dfdbcf'; g.fillRect(0,0,512,512);
+      const colors=['#eee9dd','#e7e1d4','#eae5d9','#e3ded1','#f0ebdf'];
+      const tw=128, th=128;
+      for(let y=0;y<4;y++) for(let x=0;x<4;x++) {
+        const xx=x*tw, yy=y*th;
+        g.fillStyle=colors[(x*3+y*2)%colors.length];
+        g.fillRect(xx+3,yy+3,tw-6,th-6);
+        g.fillStyle='rgba(255,255,255,.3)'; g.fillRect(xx+7,yy+7,tw-14,2);
+      }
+      g.fillStyle='rgba(110,105,91,.1)'; g.fillRect(0,0,512,3); g.fillRect(0,0,3,512);
+    }
+    const tex=new THREE.CanvasTexture(c); tex.wrapS=tex.wrapT=THREE.RepeatWrapping;
+    if(kind==='floor') tex.repeat.set(9,6); else tex.repeat.set(9,3);
+    tex.anisotropy=renderer.capabilities.getMaxAnisotropy(); tex.encoding=THREE.sRGBEncoding;
+    return tex;
+  }
+
+  const floorMat=new THREE.MeshStandardMaterial({map:flatTexture('floor'),roughness:0.88});
+  const floor=new THREE.Mesh(new THREE.PlaneGeometry(18,12.5),floorMat);
+  floor.rotation.x=-Math.PI/2; floor.position.y=-0.025; floor.receiveShadow=true; scene.add(floor);
+
+  const wall=box(scene,18,5.9,.28,mats.wall,0,2.93,-6.42,false,true);
+  const tilePlane=new THREE.Mesh(new THREE.PlaneGeometry(18,5.55),new THREE.MeshStandardMaterial({map:flatTexture('wall'),roughness:.82}));
+  tilePlane.position.set(0,2.85,-6.26); scene.add(tilePlane);
+  box(scene,18,.12,.36,mats.trim,0,.14,-6.18,false,true);
+  box(scene,18,.16,.4,mats.trim,0,5.74,-6.18,false,true);
+  box(scene,.24,5.8,12.5,mats.side,9.08,2.9,-.15,false,true);
+  box(scene,9.1,.13,12.4,mats.trim,8.94,.13,-.15,false,true);
+
+  // A sunlit window with a painted garden view.
+  box(scene,3.0,2.25,.12,mats.woodDark,6.2,3.68,-6.05);
+  const skyMat=mat('#b8d6d3',.35);
+  box(scene,2.72,1.98,.06,skyMat,6.2,3.7,-5.97,false);
+  box(scene,.12,2.15,.11,mats.trim,6.2,3.68,-5.89);
+  box(scene,2.88,.12,.11,mats.trim,6.2,3.68,-5.89);
+  box(scene,.08,2.07,.1,mats.trim,5.53,3.68,-5.88);
+  box(scene,.08,2.07,.1,mats.trim,6.87,3.68,-5.88);
+  box(scene,2.8,.09,.1,mats.trim,6.2,3.67,-5.87);
+  box(scene,.08,1.95,.1,mats.trim,6.2,3.7,-5.87);
+  for(let i=0;i<7;i++){
+    const shrub=sphere(scene,i%2?mats.green:mats.green2,5.15+i*.35,2.83+Math.random()*.22,-5.86,.3,.48+Math.random()*.2,.09,14);
+    shrub.castShadow=false;
+  }
+  const sunGlow=new THREE.PointLight('#ffe3ac',18,8,2); sunGlow.position.set(6.2,3.8,-4.8); scene.add(sunGlow);
+
+  // Tall pantry refrigerator.
+  box(scene,1.55,3.7,1.32,mat('#d4d8d2',.32,.12),-7.5,1.91,-5.14);
+  box(scene,1.64,.12,1.38,mats.metal,-7.5,3.82,-5.14);
+  box(scene,.05,3.57,.035,mat('#aab2ac',.3,.35),-6.74,1.91,-4.46);
+  box(scene,1.46,.045,.045,mat('#adb4ae',.32,.25),-7.5,2.84,-4.45);
+  const fridgeHandle=box(scene,.045,.72,.07,mats.brass,-6.91,2.37,-4.39); fridgeHandle.rotation.z=-.06;
+  box(scene,.18,.16,.04,mats.glass,-7.98,3.48,-4.44,false);
+  box(scene,.24,.06,.04,mats.trim,-7.98,3.35,-4.43,false);
+
+  // Counter run, painted lower cabinets and a warm stone worktop.
+  box(scene,10.25,.18,1.62,mat('#d7c9b5',.48),-.05,2.08,-5.13);
+  box(scene,10.32,.07,1.68,mats.trim,-.05,2.19,-5.13);
+  box(scene,10.2,.08,.08,mats.woodDark,-.05,.2,-4.3,false);
+  const cabinetXs=[-4.25,-2.83,-1.41,1.41,2.83,4.25];
+  for(let i=0;i<cabinetXs.length;i++){
+    const x=cabinetXs[i], w=1.33;
+    box(scene,w,1.72,1.35,i%2?mats.cabinet:mats.cabinetLight,x,1.15,-5.13);
+    box(scene,w-.13,1.51,.055,i%2?mats.cabinetLight:mats.cabinet,x,1.17,-4.43);
+    box(scene,w-.25,.55,.025,i%2?mats.cabinet:mats.cabinetLight,x,1.65,-4.39,false);
+    box(scene,w-.25,.55,.025,i%2?mats.cabinet:mats.cabinetLight,x,.92,-4.39,false);
+    cylinder(scene,.035,.035,.04,mats.brass,x+.43,1.56,-4.34,12).rotation.x=Math.PI/2;
+    cylinder(scene,.035,.035,.04,mats.brass,x+.43,1.03,-4.34,12).rotation.x=Math.PI/2;
+    box(scene,.018,1.54,.055,mats.cabinetDark,x-w/2+.035,1.17,-4.385,false);
+  }
+  // Oven and hob.
+  box(scene,1.26,1.67,1.2,mats.oven,0,1.19,-5.24);
+  box(scene,1.12,.93,.055,mat('#b3b7b0',.35,.32),0,1.11,-4.60);
+  box(scene,.98,.74,.045,mats.glass,0,1.11,-4.565,false);
+  box(scene,1.04,.055,.08,mats.metal,0,1.63,-4.53);
+  box(scene,1.17,.19,.05,mats.black,0,1.79,-4.56,false);
+  for(let i=0;i<4;i++){
+    const knob=cylinder(scene,.065,.065,.045,mats.brass,-.39+i*.26,1.79,-4.515,20);
+    knob.rotation.x=Math.PI/2;
+  }
+  for(let i=0;i<4;i++){
+    const x=-.39+(i%2)*.78, z=-5.48+Math.floor(i/2)*.62;
+    const ring=new THREE.Mesh(new THREE.TorusGeometry(.22,.027,8,28),mats.black);
+    ring.rotation.x=Math.PI/2; ring.position.set(x,2.235,z); ring.castShadow=true; scene.add(ring);
+    cylinder(scene,.075,.075,.015,mats.black,x,2.235,z,20);
+  }
+  // Upper cupboards and open shelves.
+  for(const x of [-4.25,-1.55,1.15,3.85]){
+    box(scene,2.35,1.4,.78,mats.cabinet,x,4.22,-5.72);
+    box(scene,2.19,1.22,.06,mats.cabinetLight,x,4.22,-5.29);
+    box(scene,1.96,1.0,.035,mats.cabinet,x,4.22,-5.25,false);
+    for(const s of [-1,1]) cylinder(scene,.025,.025,.06,mats.brass,x+s*.86,4.22,-5.19,12).rotation.x=Math.PI/2;
+  }
+  box(scene,2.5,.11,.55,mats.woodDark,-2.9,3.22,-5.66);
+  box(scene,2.5,.09,.52,mats.woodDark,1.85,3.22,-5.66);
+  // Jars and small kitchen objects on the counter.
+  for(let i=0;i<3;i++){
+    const x=-4.8+i*.43;
+    cylinder(scene,.16,.18,.43,[mats.cream,mat('#b8c2b3'),mat('#d9c9aa')][i],x,2.52,-4.98,24);
+    cylinder(scene,.1,.1,.07,mats.woodDark,x,2.77,-4.98,16);
+  }
+  // A wooden cutting board with tomatoes.
+  box(scene,1.2,.065,.7,mats.woodLight,3.7,2.32,-4.86);
+  for(let i=0;i<3;i++) sphere(scene,mat(i===1?'#d66f51':'#c85d45'),3.4+i*.3,2.46,-4.86,.14,.13,.14,18);
+  const faucet=cylinder(scene,.045,.055,.7,mats.metal,-2.2,2.55,-5.64,18); faucet.rotation.z=Math.PI/2;
+  box(scene,1.2,.08,.86,mat('#99a6a0',.3,.55),-2.2,2.28,-5.38);
+  box(scene,.74,.035,.49,mat('#53615e',.25,.5),-2.2,2.33,-5.38);
+  const tap=cylinder(scene,.027,.035,.34,mats.metal,-2.2,2.52,-5.84,16);
+  tube(scene,[[-2.2,2.66,-5.84],[-2.2,2.78,-5.78],[-2.2,2.78,-5.53],[-2.2,2.67,-5.53]],mats.metal,.035,20);
+
+  // A kitchen island with drawers, stools and a few lived-in details.
+  box(scene,4.65,.98,2.15,mats.wood,-.45,.65,-.85);
+  box(scene,4.79,.16,2.28,mat('#d7c9b5',.43),-.45,1.22,-.85);
+  box(scene,4.84,.07,2.33,mats.trim,-.45,1.325,-.85);
+  for(let i=0;i<3;i++){
+    const x=-1.95+i*1.5;
+    box(scene,1.36,.31,.045,mats.woodLight,x,.86,.24);
+    box(scene,1.18,.045,.05,mats.brass,x,1.0,.275,false);
+    cylinder(scene,.028,.028,.035,mats.brass,x+.45,.87,.29,12).rotation.x=Math.PI/2;
+  }
+  // Stools facing the island.
+  for(const x of [-1.65,.5,2.65]){
+    for(const dx of [-.28,.28]) for(const dz of [-.28,.28]){
+      cylinder(scene,.035,.045,.64,mats.woodDark,x+dx,.33,.68+dz,12);
+    }
+    box(scene,.72,.14,.72,mats.woodLight,x,.72,.68);
+    box(scene,.62,.045,.62,mats.cream,x,.81,.68,false);
+    box(scene,.62,.06,.055,mats.woodDark,x,.35,.96,false);
+  }
+  // Mug, coffee and a bunch of kitchen herbs.
+  cylinder(scene,.16,.19,.28,mat('#f3eee1',.3),-.42,1.54,-.55,32);
+  cylinder(scene,.125,.13,.012,mat('#725349',.25),-.42,1.686,-.55,28);
+  const mugHandle=new THREE.Mesh(new THREE.TorusGeometry(.12,.027,10,24),mat('#eee8da',.3));
+  mugHandle.position.set(-.24,1.55,-.55); mugHandle.rotation.y=Math.PI/2; scene.add(mugHandle);
+  box(scene,.85,.045,.56,mats.woodLight,1.63,1.39,-.98);
+  const pot=cylinder(scene,.22,.3,.48,mats.terracotta,3.03,1.65,-.98,28);
+  cylinder(scene,.235,.235,.07,mat('#d49a72'),3.03,1.91,-.98,28);
+  for(let i=0;i<9;i++){
+    const a=i*2.4, x=3.03+Math.cos(a)*(.15+(i%2)*.06), z=-.98+Math.sin(a)*(.15+(i%2)*.06);
+    const leaf=sphere(scene,i%2?mats.green:mats.green2,x,2.22+(i%3)*.11,z,.09,.28,.075,14);
+    leaf.rotation.z=Math.cos(a)*.55; leaf.rotation.x=Math.sin(a)*.45;
+  }
+  // Pendant lights.
+  for(const x of [-3.5,.3,4.1]){
+    cylinder(scene,.025,.025,1.03,mats.brass,x,5.15,-3.45,12);
+    const shade=new THREE.Mesh(new THREE.CylinderGeometry(.18,.56,.37,32,1,true),mat('#d6bd92',.48));
+    shade.position.set(x,4.55,-3.45); shade.castShadow=true; scene.add(shade);
+    cylinder(scene,.11,.12,.035,mat('#fff0c7',.28),x,4.36,-3.45,20);
+    const lamp=new THREE.PointLight('#ffe4b4',28,6,2); lamp.position.set(x,4.27,-3.45); scene.add(lamp);
+  }
+
+  // A small mat, sleeping basket and the cat's water and food bowls.
+  box(scene,3.15,.025,2.45,mats.rug,-6.1,.015,3.32,false,true);
+  box(scene,3.03,.035,2.33,mats.rugEdge,-6.1,.035,3.32,false);
+  box(scene,2.91,.04,2.21,mats.rug,-6.1,.06,3.32,false);
+  cylinder(scene,.67,.74,.18,mat('#bc8c68'),-6.05,.17,3.27,40);
+  const bedRing=new THREE.Mesh(new THREE.TorusGeometry(.67,.13,14,48),mat('#d1aa86'));
+  bedRing.rotation.x=Math.PI/2; bedRing.position.set(-6.05,.3,3.27); bedRing.castShadow=true; scene.add(bedRing);
+  sphere(scene,mat('#ead8be'),-6.05,.2,3.27,.55,.1,.54,28);
+  // Bowls.
+  for(let k=0;k<2;k++){
+    const x=-6.42+k*.75, z=1.4;
+    const bowlMat=k?mat('#7c9691',.3,.15):mat('#c68b62',.32);
+    const outer=new THREE.Mesh(new THREE.CylinderGeometry(.28,.39,.23,32,1,true),bowlMat);
+    outer.position.set(x,.14,z); outer.castShadow=true; scene.add(outer);
+    cylinder(scene,.29,.29,.025,mat('#d7c9b5',.44),x,.035,z,32);
+    cylinder(scene,.16,.16,.018,k?mat('#c5d2cf') : mat('#b89060'),x,.06,z,24);
+    for(let i=0;i<6;i++) sphere(scene,k?mat('#b8c9c4'):mat('#96704b'),x-.12+(i%3)*.12,.09,z-.07+Math.floor(i/3)*.12,.035,.027,.035,10);
+  }
+
+  // The cat: soft sculpted forms, tabby markings, bright eyes and a jointed tail.
+  const cat=new THREE.Group(); scene.add(cat);
+  const body=new THREE.Group(); cat.add(body);
+  sphere(body,mats.fur,0,.77,.02,.39,.44,.67,32);
+  sphere(body,mats.cream,0,.65,-.38,.31,.39,.32,28);
+  for(const side of [-1,1]) sphere(body,mats.fur,side*.25,.63,.36,.25,.34,.31,24);
+  sphere(body,mats.fur,0,.99,-.44,.31,.34,.27,28);
+
+  // Paws and legs have separate pivots so the walk reads clearly.
+  const legs=[];
+  for(const side of [-1,1]) for(const fore of [true,false]){
+    const pivot=new THREE.Group();
+    pivot.position.set(side*.245,.64,fore?-.41:.43); body.add(pivot);
+    const legMat=fore?mats.furLight:mats.fur;
+    const shin=new THREE.Mesh(new THREE.CylinderGeometry(.085,.105,.42,18),legMat);
+    shin.position.y=-.22; shin.castShadow=true; pivot.add(shin);
+    sphere(pivot,mats.cream,0,-.43,-.075,.13,.105,.19,20);
+    for(let toe=0;toe<3;toe++) tube(pivot,[[(-.075+toe*.075),-.48,-.20],[(-.075+toe*.075),-.51,-.22]],mats.furDark,.006,5);
+    legs.push({pivot,phase:(fore?(side===1?0:Math.PI):(side===1?Math.PI:0))});
+  }
+
+  const head=new THREE.Group(); head.position.set(0,1.22,-.62); body.add(head);
+  sphere(head,mats.fur,0,0,0,.45,.385,.39,32);
+  // Ears, with warm inner velvet.
+  for(const side of [-1,1]){
+    const ear=new THREE.Mesh(new THREE.ConeGeometry(.205,.43,4),mats.fur);
+    ear.position.set(side*.295,.34,-.015); ear.rotation.z=side*-.16; ear.rotation.y=Math.PI/4; ear.castShadow=true; head.add(ear);
+    const inner=new THREE.Mesh(new THREE.ConeGeometry(.112,.28,4),mats.pink);
+    inner.position.set(side*.296,.35,-.045); inner.rotation.z=side*-.16; inner.rotation.y=Math.PI/4; head.add(inner);
+  }
+  // Soft cheek tufts and muzzle.
+  for(const side of [-1,1]){
+    sphere(head,mats.furLight,side*.235,-.12,-.295,.19,.16,.145,22);
+    sphere(head,mats.white,side*.105,-.14,-.35,.125,.095,.09,20);
+  }
+  sphere(head,mats.pink,0,-.075,-.434,.055,.039,.032,16);
+  tube(head,[[0,-.104,-.447],[0,-.158,-.447],[.055,-.18,-.433]],mats.furDark,.009,10);
+  tube(head,[[0,-.158,-.447],[ -.055,-.18,-.433]],mats.furDark,.009,10);
+  // Large amber eyes, dark pupils and tiny highlights.
+  for(const side of [-1,1]){
+    sphere(head,mat('#f7f0df',.3),side*.205,.035,-.331,.132,.156,.073,24);
+    sphere(head,mats.eye,side*.205,.033,-.391,.092,.12,.035,24);
+    sphere(head,mats.pupil,side*.205,.033,-.421,.034,.09,.018,20);
+    sphere(head,mat('#fffdf5',.12),side*.174,.083,-.439,.027,.032,.018,12);
+    // Brow and whiskers.
+    tube(head,[[side*.105,.18,-.351],[side*.205,.205,-.37],[side*.29,.17,-.34]],mats.furDark,.018,12);
+    for(let i=0;i<3;i++){
+      const yy=-.12-i*.055;
+      tube(head,[[side*.2,yy,-.39],[side*.42,yy+(i-1)*.045,-.36],[side*.62,yy+(i-1)*.085,-.3]],mats.white,.008,14);
+    }
+  }
+  // Three fine forehead stripes and the classic cheek tabby marks.
+  for(let i=-1;i<=1;i++) tube(head,[[i*.08,.34,-.25],[i*.09,.265,-.365],[i*.085,.19,-.404]],mats.furDark,.023,12);
+  for(const side of [-1,1]) for(let i=0;i<3;i++){
+    tube(head,[[side*.32,-.04-i*.055,-.26],[side*.38,-.09-i*.06,-.31],[side*.4,-.15-i*.06,-.29]],mats.furDark,.014,10);
+  }
+
+  // A few curved side stripes add a natural tabby coat.
+  for(const side of [-1,1]) for(let i=0;i<3;i++){
+    const z=-.01+i*.2;
+    tube(body,[[side*.31,.98,z-.06],[side*.39,.88,z],[side*.38,.77,z+.06]],mats.furDark,.018,12);
+  }
+
+  const tailSegments=[];
+  const tailColors=[mats.fur,mats.fur,mats.fur,mats.furLight,mats.furDark,mats.furDark];
+  for(let i=0;i<6;i++){
+    const mesh=new THREE.Mesh(new THREE.CylinderGeometry(.073-i*.006,.083-i*.006,1,10),tailColors[i]);
+    mesh.castShadow=true; body.add(mesh); tailSegments.push(mesh);
+  }
+  function positionSegment(mesh,a,b){
+    const va=new THREE.Vector3(a[0],a[1],a[2]), vb=new THREE.Vector3(b[0],b[1],b[2]);
+    const delta=vb.clone().sub(va);
+    mesh.position.copy(va).add(vb).multiplyScalar(.5);
+    mesh.scale.y=delta.length();
+    mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),delta.normalize());
+  }
+  const tailTip=sphere(body,mats.furDark,0,1.7,.8,.07,.075,.075,14);
+  // Soft collar and a little brass bell.
+  const collar=new THREE.Mesh(new THREE.TorusGeometry(.175,.035,10,32),mat('#748d78',.45));
+  collar.position.set(0,1.02,-.72); collar.rotation.x=Math.PI/2; head.add(collar);
+  sphere(head,mats.brass,0,-.25,-.34,.045,.055,.035,14);
+
+  // A subtle click marker resting just above the floor.
+  const marker=new THREE.Mesh(new THREE.RingGeometry(.38,.48,48),new THREE.MeshBasicMaterial({color:'#e8a779',transparent:true,opacity:.85,side:THREE.DoubleSide}));
+  marker.rotation.x=-Math.PI/2; marker.position.y=.026; marker.visible=false; scene.add(marker);
+
+  const roamSpots=[
+    {x:-6.0,z:1.45,label:'schnuppert am Napf',action:'sniff',duration:2600},
+    {x:-5.0,z:2.45,label:'dreht eine kleine Runde',action:'look',duration:2100},
+    {x:-6.15,z:3.25,label:'macht es sich im Körbchen gemütlich',action:'settle',duration:3000},
+    {x:-3.8,z:1.0,label:'streicht an einem Hocker entlang',action:'groom',duration:2300},
+    {x:-.5,z:1.75,label:'erkundet die Kücheninsel',action:'sniff',duration:1900},
+    {x:2.5,z:1.85,label:'lauscht dem leisen Küchensummen',action:'look',duration:2200},
+    {x:4.55,z:.75,label:'spielt mit einem Lichtfleck',action:'play',duration:2300},
+    {x:4.7,z:3.65,label:'streckt sich in der Sonne',action:'stretch',duration:2500},
+    {x:1.1,z:3.25,label:'schaut sich neugierig um',action:'look',duration:2100},
+    {x:-2.6,z:3.8,label:'putzt kurz ihre Pfote',action:'groom',duration:2600}
+  ];
+  let mode='walking', goal={...roamSpots[4],kind:'roam'}, previousSpot=-1;
+  let modeUntil=0, walkPhase=0, elapsed=0, lastFrame=performance.now();
+  function setStatus(text){ statusText.textContent=text; }
+  function chooseRoamTarget(){
+    let index=Math.floor(Math.random()*roamSpots.length);
+    if(roamSpots.length>1 && index===previousSpot) index=(index+1+Math.floor(Math.random()*(roamSpots.length-1)))%roamSpots.length;
+    previousSpot=index; goal={...roamSpots[index],kind:'roam'}; mode='walking'; setStatus('Erkundet die Küche'); marker.visible=false;
+  }
+  function approachUser(x,z){
+    goal={x,z,kind:'user',label:'Bei dir'}; mode='walking'; marker.position.set(x,.028,z); marker.visible=true; setStatus('Kommt zu dir …');
+  }
+
+  const raycaster=new THREE.Raycaster(), pointer=new THREE.Vector2();
+  renderer.domElement.addEventListener('pointerdown',event=>{
+    if(event.button!==0) return;
+    const rect=renderer.domElement.getBoundingClientRect();
+    pointer.x=((event.clientX-rect.left)/rect.width)*2-1;
+    pointer.y=-((event.clientY-rect.top)/rect.height)*2+1;
+    raycaster.setFromCamera(pointer,camera);
+    const hit=raycaster.intersectObject(floor,false)[0];
+    if(!hit) return;
+    const x=THREE.MathUtils.clamp(hit.point.x,-7.7,7.7);
+    const z=THREE.MathUtils.clamp(hit.point.z,-5.15,5.2);
+    approachUser(x,z);
+  });
+
+  function animate(now){
+    requestAnimationFrame(animate);
+    const dt=Math.min((now-lastFrame)/1000,.05); lastFrame=now; elapsed+=dt;
+    const t=now*.001;
+    const dx=goal.x-cat.position.x, dz=goal.z-cat.position.z, distance=Math.hypot(dx,dz);
+    if(mode==='walking'){
+      if(distance<.16){
+        cat.position.x=goal.x; cat.position.z=goal.z;
+        if(goal.kind==='user'){ mode='visit'; modeUntil=now+5000; setStatus('Bei dir · 5 Sekunden'); }
+        else { mode='interact'; modeUntil=now+(goal.duration||2200); setStatus(goal.label); }
+      } else {
+        const speed=goal.kind==='user'?1.85:1.32;
+        const step=Math.min(distance,speed*dt);
+        cat.position.x+=dx/distance*step; cat.position.z+=dz/distance*step;
+        const yaw=Math.atan2(-dx,-dz);
+        let angle=yaw-cat.rotation.y; angle=Math.atan2(Math.sin(angle),Math.cos(angle));
+        cat.rotation.y+=angle*Math.min(1,dt*5.5);
+        walkPhase+=dt*speed*8.5;
+      }
+    } else if(now>=modeUntil){
+      chooseRoamTarget();
+    }
+    const moving=mode==='walking';
+    body.position.y=(moving?Math.abs(Math.sin(walkPhase*2))*.045:Math.sin(t*2.1)*.012);
+    legs.forEach((leg,i)=>{
+      leg.pivot.rotation.x=moving?Math.sin(walkPhase+leg.phase)*.42:Math.sin(t*1.4+leg.phase)*.025;
+    });
+    const actionT=(mode==='interact' || mode==='visit')?(t*3.2):t*1.8;
+    head.rotation.x=moving?Math.sin(walkPhase*2)*.035:0;
+    head.rotation.z=mode==='interact'&&goal.action==='look'?Math.sin(actionT)*.11:Math.sin(t*.8)*.015;
+    head.position.y=1.22+((mode==='interact'&&goal.action==='sniff')?-.075*Math.max(0,Math.sin(actionT)):0);
+    if(mode==='interact'&&goal.action==='groom') legs[0].pivot.rotation.x=-.9+Math.sin(actionT*1.5)*.12;
+    if(mode==='interact'&&goal.action==='play') legs[1].pivot.rotation.x=-.62*Math.max(0,Math.sin(actionT*1.8));
+    if(mode==='interact'&&goal.action==='stretch'){
+      body.rotation.x=.04*Math.sin(actionT);
+      legs[0].pivot.rotation.x=-.3*Math.max(0,Math.sin(actionT));
+      legs[1].pivot.rotation.x=-.3*Math.max(0,Math.sin(actionT));
+    } else body.rotation.x=0;
+    const points=[
+      [0,.82,.48],
+      [.03+Math.sin(t*2.1)*.07,.91,.7],
+      [.07+Math.sin(t*2.1-.3)*.14,1.05,.91],
+      [.12+Math.sin(t*2.1-.6)*.22,1.27,1.02],
+      [.18+Math.sin(t*2.1-.9)*.30,1.5,.98],
+      [.23+Math.sin(t*2.1-1.2)*.37,1.7,.83],
+      [.27+Math.sin(t*2.1-1.5)*.42,1.79,.63]
+    ];
+    tailSegments.forEach((seg,i)=>positionSegment(seg,points[i],points[i+1]));
+    tailTip.position.set(points[6][0],points[6][1],points[6][2]);
+    if(mode==='visit') setStatus('Bei dir · '+Math.max(1,Math.ceil((modeUntil-now)/1000))+' Sekunden');
+    if(marker.visible){ marker.material.opacity=.6+.25*Math.sin(t*4); const s=1+.08*Math.sin(t*4); marker.scale.set(s,s,s); }
+    renderer.render(scene,camera);
+  }
+
+  window.addEventListener('resize',()=>{
+    camera.aspect=window.innerWidth/window.innerHeight; camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth,window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,2));
+  });
+  loading.classList.add('hidden');
+  setStatus('Erkundet die Küche');
+  requestAnimationFrame(animate);
+})();
+</script>
+</body>
+</html>

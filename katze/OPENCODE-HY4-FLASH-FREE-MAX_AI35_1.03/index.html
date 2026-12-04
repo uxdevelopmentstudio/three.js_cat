@@ -1,0 +1,761 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mimis Küche – eine Katze in Three.js</title>
+<style>
+  html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: #1b1714; }
+  canvas { display: block; }
+  #ui {
+    position: fixed; left: 24px; bottom: 24px; z-index: 10;
+    font-family: -apple-system, "Segoe UI", Roboto, sans-serif;
+    color: #fff; pointer-events: none; user-select: none;
+    text-shadow: 0 2px 10px rgba(0,0,0,.55);
+  }
+  #ui h1 { margin: 0 0 4px; font-size: 17px; font-weight: 650; letter-spacing: .2px; }
+  #ui p  { margin: 0; font-size: 12.5px; opacity: .85; }
+  #status {
+    position: fixed; right: 24px; bottom: 24px; z-index: 10;
+    font-family: -apple-system, "Segoe UI", Roboto, sans-serif;
+    font-size: 12.5px; color: #fff; opacity: .9; pointer-events: none; user-select: none;
+    text-shadow: 0 2px 10px rgba(0,0,0,.55); text-align: right;
+  }
+  #badge {
+    position: fixed; left: 24px; top: 20px; z-index: 10;
+    font-family: -apple-system, "Segoe UI", Roboto, sans-serif;
+    font-size: 11px; letter-spacing: 1.6px; text-transform: uppercase;
+    color: rgba(255,255,255,.65); pointer-events: none; user-select: none;
+  }
+</style>
+</head>
+<body>
+<div id="badge">Three.js · Mimis Küche</div>
+<div id="ui">
+  <h1>Mimi die Küchenkatze</h1>
+  <p>Klicke in den Raum, um sie zu dir zu rufen · Ziehen dreht · Scrollen zoomt</p>
+</div>
+<div id="status">Mimi erkundet die Küche …</div>
+<script src="three.min.js"></script>
+<script>
+(function () {
+'use strict';
+
+/* ---------------------------------------------------------------- setup */
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x2a2520);
+scene.fog = new THREE.Fog(0x2a2520, 22, 44);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+renderer.setSize(innerWidth, innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.outputEncoding = THREE.sRGBEncoding;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.08;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+document.body.appendChild(renderer.domElement);
+
+const camera = new THREE.PerspectiveCamera(46, innerWidth / innerHeight, 0.1, 120);
+const camTarget = new THREE.Vector3(0, 1.05, -0.35);
+let camAngle = 0.56, camHeight = 4.6, camRadius = 11.2;
+function placeCamera() {
+  camera.position.set(
+    camTarget.x + Math.sin(camAngle) * camRadius * 0.86,
+    camHeight,
+    camTarget.z + Math.cos(camAngle) * camRadius
+  );
+  camera.lookAt(camTarget);
+}
+placeCamera();
+
+const clock = new THREE.Clock();
+const statusEl = document.getElementById('status');
+
+/* ------------------------------------------------------------- helpers */
+function mat(color, o) {
+  return new THREE.MeshStandardMaterial(Object.assign({ color: color, roughness: 0.8 }, o || {}));
+}
+function add(mesh, parent) { (parent || scene).add(mesh); return mesh; }
+function box(w, h, d, m, x, y, z, parent) {
+  const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
+  o.position.set(x, y, z); o.castShadow = true; o.receiveShadow = true;
+  return add(o, parent);
+}
+function sph(r, m, x, y, z, parent, sx, sy, sz) {
+  const o = new THREE.Mesh(new THREE.SphereGeometry(r, 24, 16), m);
+  o.position.set(x, y, z);
+  if (sx !== undefined) o.scale.set(sx, sy, sz);
+  o.castShadow = true; o.receiveShadow = true;
+  return add(o, parent);
+}
+function cyl(rt, rb, h, m, x, y, z, parent, seg) {
+  const o = new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, seg || 20), m);
+  o.position.set(x, y, z); o.castShadow = true; o.receiveShadow = true;
+  return add(o, parent);
+}
+function torus(r, tube, m, x, y, z, parent, rx) {
+  const o = new THREE.Mesh(new THREE.TorusGeometry(r, tube, 10, 28), m);
+  o.position.set(x, y, z); if (rx) o.rotation.x = rx;
+  o.castShadow = true; o.receiveShadow = true;
+  return add(o, parent);
+}
+function tex(w, h, draw, rx, ry) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  draw(c.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  if (rx) t.repeat.set(rx, ry || rx);
+  t.encoding = THREE.sRGBEncoding;
+  t.anisotropy = 8;
+  return t;
+}
+function rnd(a, b) { return a + Math.random() * (b - a); }
+
+/* ------------------------------------------------------------ textures */
+const floorTex = tex(256, 256, function (g, w, h) {
+  g.fillStyle = '#b9ac97'; g.fillRect(0, 0, w, h);
+  const s = 64;
+  for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) {
+    const v = Math.floor(rnd(-9, 10));
+    g.fillStyle = 'rgb(' + (223 + v) + ',' + (214 + v) + ',' + (196 + v) + ')';
+    g.fillRect(x * s + 3, y * s + 3, s - 6, s - 6);
+    g.fillStyle = 'rgba(255,255,255,.08)';
+    g.fillRect(x * s + 3, y * s + 3, s - 6, 3);
+  }
+}, 5, 4);
+
+const subwayTex = tex(128, 128, function (g, w, h) {
+  g.fillStyle = '#d8d3c8'; g.fillRect(0, 0, w, h);
+  for (let y = 0; y < 2; y++) for (let x = 0; x < 2; x++) {
+    const off = (y % 2) * 32;
+    g.fillStyle = '#f7f5ef'; g.fillRect(x * 64 + off + 2, y * 64 + 2, 60, 60);
+    g.fillStyle = 'rgba(255,255,255,.55)'; g.fillRect(x * 64 + off + 2, y * 64 + 2, 60, 5);
+    g.fillStyle = 'rgba(0,0,0,.05)'; g.fillRect(x * 64 + off + 2, y * 64 + 57, 60, 5);
+  }
+}, 14, 3);
+
+const marbleTex = tex(256, 256, function (g, w, h) {
+  g.fillStyle = '#f3f1ec'; g.fillRect(0, 0, w, h);
+  for (let i = 0; i < 22; i++) {
+    g.strokeStyle = 'rgba(150,155,158,' + rnd(0.04, 0.16).toFixed(2) + ')';
+    g.lineWidth = rnd(0.5, 2.5);
+    g.beginPath();
+    let x = rnd(0, w), y = rnd(0, h);
+    g.moveTo(x, y);
+    for (let j = 0; j < 5; j++) { x += rnd(-40, 40); y += rnd(10, 45); g.lineTo(x, y); }
+    g.stroke();
+  }
+}, 2, 2);
+
+const furTex = tex(256, 256, function (g, w, h) {
+  g.fillStyle = '#d98d46'; g.fillRect(0, 0, w, h);
+  for (let i = 0; i < 15; i++) {
+    g.strokeStyle = 'rgba(150,84,32,' + rnd(0.12, 0.3).toFixed(2) + ')';
+    g.lineWidth = rnd(3, 9);
+    g.beginPath();
+    const x = i * 18 + rnd(-6, 6);
+    g.moveTo(x, -10);
+    g.bezierCurveTo(x + rnd(-14, 14), 80, x + rnd(-14, 14), 170, x + rnd(-10, 10), 266);
+    g.stroke();
+  }
+  for (let i = 0; i < 1600; i++) {
+    g.fillStyle = Math.random() > .5 ? 'rgba(255,235,195,.10)' : 'rgba(120,60,20,.08)';
+    g.fillRect(rnd(0, w), rnd(0, h), 1.5, 1.5);
+  }
+}, 2, 2);
+
+const rugTex = tex(256, 256, function (g, w, h) {
+  g.fillStyle = '#c8a98b'; g.fillRect(0, 0, w, h);
+  g.strokeStyle = '#8f6a58'; g.lineWidth = 8; g.strokeRect(14, 14, w - 28, h - 28);
+  g.strokeStyle = 'rgba(255,255,255,.32)'; g.lineWidth = 3; g.strokeRect(26, 26, w - 52, h - 52);
+  for (let y = 46; y < h - 40; y += 34) for (let x = 46; x < w - 40; x += 34) {
+    g.fillStyle = (x + y) % 68 === 0 ? 'rgba(143,106,88,.55)' : 'rgba(255,255,255,.25)';
+    g.beginPath(); g.arc(x, y, 7, 0, Math.PI * 2); g.fill();
+  }
+});
+
+const skyTex = tex(128, 256, function (g, w, h) {
+  const gr = g.createLinearGradient(0, 0, 0, h);
+  gr.addColorStop(0, '#5fa9d8'); gr.addColorStop(.55, '#a8d5ec'); gr.addColorStop(1, '#dcefd4');
+  g.fillStyle = gr; g.fillRect(0, 0, w, h);
+  g.fillStyle = 'rgba(255,255,255,.7)';
+  for (let i = 0; i < 9; i++) {
+    g.beginPath(); g.ellipse(rnd(10, w - 10), rnd(30, 170), rnd(12, 28), rnd(5, 10), 0, 0, 7); g.fill();
+  }
+  g.fillStyle = 'rgba(90,130,90,.55)';
+  g.beginPath(); g.moveTo(0, 232); g.lineTo(24, 190); g.lineTo(54, 226); g.lineTo(86, 182); g.lineTo(128, 228); g.lineTo(128, 256); g.lineTo(0, 256); g.fill();
+});
+
+const woodTex = tex(128, 128, function (g, w, h) {
+  g.fillStyle = '#a9784f'; g.fillRect(0, 0, w, h);
+  for (let i = 0; i < 40; i++) {
+    g.strokeStyle = 'rgba(90,55,30,' + rnd(.05, .2).toFixed(2) + ')';
+    g.lineWidth = rnd(.5, 2);
+    g.beginPath(); const y = rnd(0, h); g.moveTo(0, y);
+    g.bezierCurveTo(40, y + rnd(-6, 6), 90, y + rnd(-6, 6), w, y + rnd(-4, 4)); g.stroke();
+  }
+});
+
+/* ----------------------------------------------------------- materials */
+const M = {
+  floor: new THREE.MeshStandardMaterial({ map: floorTex, roughness: .78 }),
+  wall: mat(0xe7ddca, { roughness: .96 }),
+  wallSide: mat(0xded2bd, { roughness: .96 }),
+  trim: mat(0xfaf6ed, { roughness: .7 }),
+  backsplash: new THREE.MeshStandardMaterial({ map: subwayTex, roughness: .42 }),
+  cabinet: mat(0xf2ede2, { roughness: .52 }),
+  cabinetShade: mat(0xdcd3c3, { roughness: .6 }),
+  counter: new THREE.MeshStandardMaterial({ map: marbleTex, roughness: .34, metalness: .04 }),
+  metal: mat(0xc7ced2, { roughness: .24, metalness: .88 }),
+  darkMetal: mat(0x4c5256, { roughness: .42, metalness: .65 }),
+  black: mat(0x222629, { roughness: .3, metalness: .3 }),
+  glass: new THREE.MeshStandardMaterial({ color: 0x9fd4e8, transparent: true, opacity: .32, roughness: .12, metalness: .1, side: THREE.DoubleSide }),
+  wood: new THREE.MeshStandardMaterial({ map: woodTex, roughness: .65 }),
+  sky: new THREE.MeshBasicMaterial({ map: skyTex, side: THREE.DoubleSide }),
+  fabric: mat(0x8098a4, { roughness: 1 }),
+  clay: mat(0xd3b49a, { roughness: .85 }),
+  leaf: mat(0x56925c, { roughness: .8, side: THREE.DoubleSide }),
+  cream: mat(0xf8ead2, { roughness: .9 }),
+  fur: new THREE.MeshStandardMaterial({ map: furTex, roughness: .96 }),
+  furPlain: mat(0xe6a55e, { roughness: .96 }),
+  innerEar: mat(0xe79b9c, { roughness: .9 }),
+  pink: mat(0xe8899a, { roughness: .75 }),
+  eye: mat(0x8dbb52, { roughness: .18, metalness: .05, emissive: 0x2c3d12, emissiveIntensity: .25 }),
+  pupil: mat(0x141a10, { roughness: .15 }),
+  white: mat(0xffffff, { roughness: .4 })
+};
+
+/* ------------------------------------------------------------ lighting */
+scene.add(new THREE.HemisphereLight(0xf4f1e8, 0x6b5b4a, 0.64));
+const sun = new THREE.DirectionalLight(0xffe8c4, 1.35);
+sun.position.set(-7, 8.5, 1.5);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.camera.left = -9; sun.shadow.camera.right = 9;
+sun.shadow.camera.top = 9; sun.shadow.camera.bottom = -9;
+sun.shadow.camera.near = 0.5; sun.shadow.camera.far = 30;
+sun.shadow.bias = -0.0006;
+sun.shadow.normalBias = 0.02;
+scene.add(sun);
+const fill = new THREE.DirectionalLight(0xdbe8ff, 0.3);
+fill.position.set(6, 5, 8); scene.add(fill);
+const bulb = new THREE.PointLight(0xffd9a0, 0.45, 12);
+bulb.position.set(0, 2.85, -2.6); scene.add(bulb);
+
+/* ---------------------------------------------------------------- room */
+box(10, .18, 8, M.floor, 0, -.09, 0);
+box(10, 3.6, .18, M.wall, 0, 1.8, -4.05);
+box(.18, 3.6, 1.5, M.wallSide, -5.05, 1.8, -3.25);
+box(.18, 3.6, 4, M.wallSide, -5.05, 1.8, 2);
+box(.18, 1.18, 2.5, M.wallSide, -5.05, .59, -1.25);
+box(.18, .88, 2.5, M.wallSide, -5.05, 3.16, -1.25);
+box(10, .12, .16, M.trim, 0, .06, -3.94);
+box(.16, .12, 8, M.trim, -4.94, .06, 0);
+box(10, .08, .12, M.trim, 0, 3.5, -3.94);
+
+/* window in the left wall */
+box(.04, 1.5, 2.3, M.sky, -4.955, 1.95, -1.25);
+box(.16, .1, 2.5, M.trim, -4.94, 1.18, -1.25);
+box(.16, .1, 2.5, M.trim, -4.94, 2.72, -1.25);
+box(.16, 1.6, .1, M.trim, -4.94, 1.95, -2.44);
+box(.16, 1.6, .1, M.trim, -4.94, 1.95, -.06);
+box(.12, 1.5, .08, M.trim, -4.92, 1.95, -1.25);
+box(.12, .08, 2.3, M.trim, -4.92, 1.95, -1.25);
+box(.3, .12, 2.7, M.wood, -4.78, 1.12, -1.25);
+
+/* ------------------------------------------------------- kitchen units */
+const counterFront = -3.06;
+box(6.5, .82, .78, M.cabinet, -1.2, .47, -3.62);
+box(6.6, .07, .86, M.counter, -1.2, .91, -3.6);
+box(6.5, .1, .62, M.darkMetal, -1.2, .06, -3.66);
+for (let i = 0; i < 9; i++) {
+  const x = -4.32 + i * .78;
+  box(.72, .7, .035, i % 3 === 1 ? M.cabinetShade : M.cabinet, x, .48, counterFront);
+  cyl(.012, .012, .26, M.metal, x, .55, -3.015, scene, 12).rotation.z = Math.PI / 2;
+}
+/* drawers by the sink */
+for (let i = 0; i < 3; i++) {
+  box(.72, .22, .04, M.cabinetShade, -2.44, .2 + i * .23, -3.01);
+  cyl(.012, .012, .24, M.metal, -2.44, .2 + i * .23, -2.97, scene, 12).rotation.z = Math.PI / 2;
+}
+/* upper cupboards */
+box(3.1, .74, .68, M.cabinet, -3.02, 2.28, -3.68);
+box(1.95, .74, .68, M.cabinet, .43, 2.28, -3.68);
+for (let i = 0; i < 4; i++) {
+  const x = -4.04 + i * .68;
+  box(.64, .68, .035, M.cabinetShade, x, 2.28, -3.31);
+  cyl(.011, .011, .2, M.metal, x, 2.06, -3.27, scene, 12).rotation.z = Math.PI / 2;
+}
+for (let i = 0; i < 3; i++) {
+  const x = -0.28 + i * .68;
+  box(.64, .68, .035, M.cabinetShade, x, 2.28, -3.31);
+  cyl(.011, .011, .2, M.metal, x, 2.06, -3.27, scene, 12).rotation.z = Math.PI / 2;
+}
+/* backsplash + shelf */
+box(6.5, .93, .03, M.backsplash, -1.2, 1.42, -3.955);
+box(1.6, .05, .24, M.wood, 1.1, 1.72, -3.82);
+
+/* sink */
+box(.86, .16, .58, M.counter, -2.44, .9, -3.55);
+box(.72, .14, .46, M.darkMetal, -2.44, .955, -3.55);
+box(.6, .01, .36, M.metal, -2.44, 1.026, -3.55);
+cyl(.025, .025, .42, M.metal, -2.44, 1.2, -3.86);
+const faucet = torus(.15, .025, M.metal, -2.44, 1.4, -3.74, scene, Math.PI / 2);
+faucet.rotation.z = Math.PI;
+cyl(.03, .035, .06, M.metal, -2.44, 1.29, -3.59);
+torus(.055, .018, M.metal, -2.44, 1.5, -3.86, scene, Math.PI / 2);
+
+/* stove & oven */
+box(1.4, .035, .8, M.black, .95, .96, -3.55);
+for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) {
+  const x = .62 + i * .66, z = -3.78 + j * .44;
+  torus(.14, .022, M.darkMetal, x, .982, z, scene);
+  cyl(.07, .07, .008, mat(0x3a3f42), x, .984, z, scene, 24);
+}
+box(.64, .42, .035, M.black, .95, .45, -3.01);
+box(.54, .26, .01, M.glass, .95, .47, -2.985);
+box(.6, .035, .04, M.metal, .95, .69, -2.98);
+for (let i = 0; i < 4; i++) cyl(.035, .035, .035, M.metal, .56 + i * .26, .85, -2.985, scene, 16).rotation.x = Math.PI / 2;
+
+/* fridge */
+box(1.14, 2.28, .82, M.metal, 2.72, 1.15, -3.6);
+box(1.14, .02, .82, M.darkMetal, 2.72, 1.53, -3.6);
+box(.035, .72, .035, M.darkMetal, 3.17, 1.9, -3.24);
+box(.035, .62, .035, M.darkMetal, 3.17, .9, -3.24);
+box(1.2, .08, .9, M.darkMetal, 2.72, 2.35, -3.6);
+
+/* pendant lamp */
+cyl(.012, .012, .62, M.darkMetal, 0, 3.1, -2.5);
+const shade = cyl(.12, .34, .28, mat(0xe4d9c3, { side: THREE.DoubleSide }), 0, 2.7, -2.5);
+cyl(.18, .18, .02, new THREE.MeshBasicMaterial({ color: 0xffe2b0 }), 0, 2.56, -2.5);
+
+/* ------------------------------------------------------ table & chairs */
+const table = new THREE.Group(); table.position.set(2.5, 0, 1.55); scene.add(table);
+cyl(.82, .82, .07, M.wood, 0, .78, 0, table, 40);
+cyl(.09, .11, .75, M.darkMetal, 0, .39, 0, table);
+cyl(.4, .42, .035, M.darkMetal, 0, .03, 0, table);
+/* rug */
+const rug = box(3.1, .012, 2.6, new THREE.MeshStandardMaterial({ map: rugTex, roughness: 1 }), 2.5, .012, 1.55);
+rug.castShadow = false;
+function chair(x, z, ry) {
+  const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = ry; scene.add(g);
+  box(.5, .06, .5, M.wood, 0, .46, 0, g);
+  box(.46, .06, .06, M.wood, 0, .72, -.22, g);
+  box(.46, .44, .05, M.wood, 0, .96, -.24, g);
+  const l = [[-.2,-.2],[.2,-.2],[-.2,.2],[.2,.2]];
+  l.forEach(p => box(.045, .44, .045, M.darkMetal, p[0], .22, p[1], g));
+  return g;
+}
+chair(2.5, 2.75, Math.PI);
+chair(3.95, 1.55, -Math.PI / 2);
+
+/* ------------------------------------------------------------- props */
+/* fruit bowl on counter */
+torus(.26, .035, M.clay, -.55, .975, -3.55, scene, Math.PI / 2);
+sph(.1, mat(0xd23f35), -.64, 1.01, -3.55);
+sph(.095, mat(0xe5a72b), -.46, 1.01, -3.52);
+sph(.085, mat(0x7fa83e), -.55, 1.05, -3.64);
+const banana = torus(.14, .035, mat(0xe8c94c), -.53, 1.03, -3.44, scene, Math.PI / 2);
+banana.rotation.z = .4;
+/* kettle */
+cyl(.13, .16, .24, M.metal, -3.75, 1.06, -3.55);
+torus(.16, .018, M.darkMetal, -3.75, 1.3, -3.55, scene, Math.PI / 2);
+cyl(.035, .035, .18, M.darkMetal, -3.75, 1.19, -3.39).rotation.x = -.5;
+/* pot on stove */
+cyl(.26, .23, .22, M.darkMetal, .95, 1.15, -3.78);
+torus(.27, .018, M.metal, .95, 1.27, -3.78, scene, Math.PI / 2);
+cyl(.25, .25, .02, M.metal, .95, 1.28, -3.78);
+/* cutting board + tomato */
+box(.48, .025, .34, M.wood, -.05, .965, -3.45);
+sph(.08, mat(0xc94232), -.12, 1.02, -3.44);
+/* herb plant */
+cyl(.14, .11, .2, M.clay, 1.55, 1.02, -3.5);
+for (let i = 0; i < 12; i++) {
+  const a = i / 12 * Math.PI * 2, r = rnd(.05, .16);
+  const leaf = sph(.11, M.leaf, 1.55 + Math.cos(a) * r, 1.24 + rnd(-.04, .09), -3.5 + Math.sin(a) * r, scene, .6, 1.35, .35);
+  leaf.rotation.z = Math.cos(a) * .5;
+}
+/* mugs, jar, cookbook on table */
+cyl(.075, .07, .12, M.cream, 2.18, .87, 1.4);
+torus(.055, .012, M.cream, 2.27, .88, 1.4, scene, Math.PI / 2);
+cyl(.11, .11, .22, M.glass, 2.85, .92, 1.32);
+cyl(.115, .115, .03, M.wood, 2.85, 1.04, 1.32);
+box(.32, .045, .24, mat(0x9b5b48), 2.55, .83, 1.85);
+box(.3, .012, .22, M.cream, 2.55, .86, 1.85);
+/* dish towel on counter handle */
+box(.34, .5, .02, M.fabric, -4.02, .55, -3.0);
+/* wall utensils */
+for (let i = 0; i < 4; i++) {
+  const x = -3.7 + i * .34;
+  cyl(.012, .012, .28, M.darkMetal, x, 1.66, -3.86);
+  if (i % 2) torus(.09, .014, M.darkMetal, x, 1.45, -3.86, scene, 0);
+  else cyl(.07, .09, .1, M.darkMetal, x, 1.46, -3.86);
+}
+
+/* cat bed */
+const bed = cyl(.62, .66, .14, mat(0xc6a3a8, { roughness: 1 }), .1, .08, 2.5, scene, 32);
+cyl(.53, .53, .05, M.cream, .1, .16, 2.5, scene, 32);
+/* water bowl */
+torus(.2, .03, mat(0x7a9fb0), -3.5, .07, 1.0, scene, Math.PI / 2);
+cyl(.2, .17, .06, mat(0x7a9fb0), -3.5, .05, 1.0);
+cyl(.17, .17, .008, mat(0x6fa6c4, { roughness: .1, metalness: .2 }), -3.5, .08, 1.0);
+/* yarn ball */
+const yarn = sph(.13, mat(0xd8736b, { roughness: 1 }), -1.85, .14, 1.75);
+for (let i = 0; i < 3; i++) torus(.135, .008, mat(0xb85450), -1.85, .14, 1.75, yarn, i * .9);
+/* a small stool */
+box(.44, .06, .44, M.wood, -2.4, .5, -2.45);
+[[-.18,-.18],[.18,-.18],[-.18,.18],[.18,.18]].forEach(p => box(.04, .48, .04, M.darkMetal, -2.4 + p[0], .25, -2.45 + p[1]));
+
+/* --------------------------------------------------------------- cat */
+const catRoot = new THREE.Group();
+catRoot.position.set(.1, 0, .6);
+catRoot.rotation.y = -.35;
+scene.add(catRoot);
+const catBob = new THREE.Group(); catRoot.add(catBob);
+
+const body = sph(1, M.fur, 0, .65, 0, catBob, .33, .34, .62);
+const chest = sph(1, M.furPlain, 0, .65, .43, catBob, .28, .31, .28);
+const neck = sph(1, M.fur, 0, .87, .62, catBob, .24, .23, .23);
+
+const headPivot = new THREE.Group();
+headPivot.position.set(0, 1.03, .72);
+catBob.add(headPivot);
+sph(1, M.fur, 0, 0, .05, headPivot, .35, .33, .33);
+sph(1, M.cream, -.11, -.09, .33, headPivot, .14, .11, .12);
+sph(1, M.cream, .11, -.09, .33, headPivot, .14, .11, .12);
+sph(.05, M.pink, 0, -.05, .46, headPivot, 1, .75, .7);
+const mouth = new THREE.Mesh(new THREE.TorusGeometry(.05, .006, 6, 16, Math.PI), M.darkMetal);
+mouth.position.set(0, -.11, .45); headPivot.add(mouth);
+for (const s of [-1, 1]) {
+  const ear = cyl(0, .17, .3, M.fur, s * .25, .29, 0, headPivot, 4);
+  ear.rotation.z = -s * .28; ear.rotation.x = -.12;
+  const inner = cyl(0, .095, .2, M.innerEar, s * .25, .27, .06, headPivot, 4);
+  inner.rotation.z = -s * .28; inner.rotation.x = -.12;
+  const eye = new THREE.Group();
+  eye.position.set(s * .165, .07, .3);
+  headPivot.add(eye);
+  sph(1, M.eye, 0, 0, 0, eye, .085, .1, .055);
+  sph(1, M.pupil, 0, 0, .05, eye, .03, .08, .02);
+  sph(.02, M.white, -.028 * s, .04, .065, eye);
+  eye.userData.side = s;
+  if (s === -1) headPivot.userData.eyeL = eye; else headPivot.userData.eyeR = eye;
+  for (let i = 0; i < 3; i++) {
+    const w = new THREE.Mesh(
+      new THREE.CylinderGeometry(.0025, .0025, .28 - i * .03, 5),
+      new THREE.MeshBasicMaterial({ color: 0xf6ecdc, transparent: true, opacity: .85 })
+    );
+    w.position.set(s * .18, -.07 + i * .04, .39);
+    w.rotation.z = s * Math.PI / 2;
+    w.rotation.y = s * (-.18 + i * .22);
+    headPivot.add(w);
+  }
+}
+
+const legs = [];
+function makeLeg(x, z, front) {
+  const g = new THREE.Group();
+  g.position.set(x, front ? .58 : .55, z);
+  catBob.add(g);
+  sph(1, M.fur, 0, -.2, 0, g, .11, .25, .115);
+  sph(1, M.fur, 0, -.4, .01, g, .085, .17, .09);
+  sph(1, M.cream, 0, -.53, .045, g, .115, .075, .145);
+  g.userData = { front: front, side: Math.sign(x), base: g.position.y };
+  legs.push(g);
+  return g;
+}
+makeLeg(-.25, .42, true); makeLeg(.25, .42, true);
+makeLeg(-.26, -.42, false); makeLeg(.26, -.42, false);
+
+const tailSegs = [];
+for (let i = 0; i < 8; i++) {
+  const seg = sph(.085 - i * .006, i % 3 === 0 ? M.furPlain : M.fur, 0, .8, -.65, catBob);
+  tailSegs.push(seg);
+}
+
+const heartTex = tex(64, 64, function (g, w) {
+  g.clearRect(0, 0, w, w);
+  g.fillStyle = '#ff6f91';
+  g.beginPath();
+  g.moveTo(32, 54); g.bezierCurveTo(-6, 30, 10, 4, 32, 20);
+  g.bezierCurveTo(54, 4, 70, 30, 32, 54); g.fill();
+});
+const hearts = [];
+for (let i = 0; i < 4; i++) {
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: heartTex, transparent: true, depthWrite: false }));
+  sp.scale.set(.18, .18, .18); sp.visible = false; scene.add(sp); hearts.push(sp);
+}
+
+const marker = torus(.38, .018, new THREE.MeshBasicMaterial({ color: 0xffd8a0, transparent: true, opacity: .8 }), 0, .02, 0, scene, Math.PI / 2);
+marker.visible = false;
+const markerDot = sph(.05, new THREE.MeshBasicMaterial({ color: 0xffe0ae }), 0, .025, 0);
+markerDot.visible = false;
+
+/* ------------------------------------------------------------- logic */
+const walkable = { minX: -4.5, maxX: 4.5, minZ: -2.6, maxZ: 3.5 };
+const obstacles = [
+  { x: -1.2, z: -3.6, r: 1.2 }, { x: 2.72, z: -3.6, r: 1.05 },
+  { x: 2.5, z: 1.55, r: 1.05 }, { x: -2.4, z: -2.45, r: .45 },
+  { x: .1, z: 2.5, r: .5 }, { x: -3.5, z: 1.0, r: .35 }
+];
+function freeSpot(p) {
+  if (p.x < walkable.minX || p.x > walkable.maxX || p.z < walkable.minZ || p.z > walkable.maxZ) return false;
+  for (const o of obstacles) {
+    const dx = p.x - o.x, dz = p.z - o.z;
+    if (dx * dx + dz * dz < o.r * o.r) return false;
+  }
+  return true;
+}
+function clampSpot(p) {
+  const q = p.clone();
+  q.x = THREE.MathUtils.clamp(q.x, walkable.minX, walkable.maxX);
+  q.z = THREE.MathUtils.clamp(q.z, walkable.minZ, walkable.maxZ);
+  for (const o of obstacles) {
+    const dx = q.x - o.x, dz = q.z - o.z, d = Math.hypot(dx, dz);
+    if (d < o.r) {
+      if (d < .001) { q.x += o.r; continue; }
+      q.x = o.x + dx / d * o.r; q.z = o.z + dz / d * o.r;
+    }
+  }
+  q.y = 0;
+  return q;
+}
+function randomSpot() {
+  for (let i = 0; i < 60; i++) {
+    const p = new THREE.Vector3(rnd(-4.3, 4.3), 0, rnd(-2.4, 3.4));
+    if (freeSpot(p) && p.distanceTo(catRoot.position) > 1.4) return p;
+  }
+  return new THREE.Vector3(0, 0, 2);
+}
+
+const spots = [
+  { p: new THREE.Vector3(-1.85, 0, 2.05), type: 'yarn', label: 'spielt mit dem Wollknäuel' },
+  { p: new THREE.Vector3(-3.0, 0, 1.0), type: 'drink', label: 'trinkt aus der Schale' },
+  { p: new THREE.Vector3(-.1, 0, 1.75), type: 'sit', label: 'macht es sich gemütlich' },
+  { p: new THREE.Vector3(-4.0, 0, -1.3), type: 'window', label: 'schaut aus dem Fenster' },
+  { p: new THREE.Vector3(1.4, 0, -.4), type: 'sniff', label: 'schnuppert am Herd' }
+];
+
+const anim = {
+  mode: 'roam', target: randomSpot(), action: '', timer: 0, hold: 0,
+  phase: 0, speed: 0, heading: catRoot.rotation.y, sit: 0,
+  headPitch: 0, headYaw: 0, blink: 0, nextBlink: rnd(1.5, 4),
+  heartT: 0, paw: 0, iframe: 0
+};
+
+function setStatus(t) { statusEl.textContent = t; }
+function goTo(p, mode, label) {
+  anim.target = clampSpot(p);
+  anim.mode = mode;
+  anim.action = '';
+  anim.timer = 0;
+  anim.sit = 0;
+  marker.visible = true; markerDot.visible = true;
+  marker.position.set(anim.target.x, .02, anim.target.z);
+  markerDot.position.set(anim.target.x, .03, anim.target.z);
+  if (label) setStatus(label);
+}
+function arrive() {
+  if (anim.mode === 'approach') {
+    anim.mode = 'stay'; anim.hold = 5; anim.sit = 0;
+    anim.deadline = performance.now() + 5000;
+    setStatus('Mimi ist bei dir ❤ · bleibt 5 Sekunden');
+  } else {
+    anim.mode = 'act';
+    const pick = spots[Math.floor(Math.random() * spots.length)];
+    const d = catRoot.position.distanceTo(pick.p);
+    if (d < 2.2) {
+      anim.action = pick.type;
+      anim.hold = rnd(2.2, 4.2);
+      setStatus('Mimi ' + pick.label + ' …');
+    } else {
+      anim.action = 'sniff'; anim.hold = rnd(.7, 1.6);
+      setStatus('Mimi schnuppert herum …');
+    }
+  }
+}
+function nextRoam() {
+  if (Math.random() < .72) {
+    const s = spots[Math.floor(Math.random() * spots.length)];
+    goTo(s.p, 'roam', 'Mimi läuft durch die Küche …');
+  } else {
+    goTo(randomSpot(), 'roam', 'Mimi erkundet die Küche …');
+  }
+}
+
+/* click / drag camera */
+const raycaster = new THREE.Raycaster();
+const floorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+const ptr = new THREE.Vector2();
+let down = null;
+renderer.domElement.addEventListener('pointerdown', function (e) {
+  down = { x: e.clientX, y: e.clientY, angle: camAngle, height: camHeight, t: performance.now() };
+  renderer.domElement.setPointerCapture(e.pointerId);
+});
+renderer.domElement.addEventListener('pointermove', function (e) {
+  if (!down) return;
+  const dx = e.clientX - down.x, dy = e.clientY - down.y;
+  if (Math.abs(dx) + Math.abs(dy) > 5) {
+    camAngle = down.angle - dx * .004;
+    camHeight = THREE.MathUtils.clamp(down.height + dy * .012, 2.1, 8.5);
+    placeCamera();
+  }
+});
+renderer.domElement.addEventListener('pointerup', function (e) {
+  const moved = down ? Math.hypot(e.clientX - down.x, e.clientY - down.y) : 99;
+  down = null;
+  if (moved > 6) return;
+  ptr.x = (e.clientX / innerWidth) * 2 - 1;
+  ptr.y = -(e.clientY / innerHeight) * 2 + 1;
+  raycaster.setFromCamera(ptr, camera);
+  const hit = new THREE.Vector3();
+  if (raycaster.ray.intersectPlane(floorPlane, hit)) {
+    goTo(hit, 'approach', 'Mimi kommt zu dir …');
+  }
+});
+renderer.domElement.addEventListener('wheel', function (e) {
+  camRadius = THREE.MathUtils.clamp(camRadius + e.deltaY * .008, 5.5, 17);
+  placeCamera();
+  e.preventDefault();
+}, { passive: false });
+addEventListener('resize', function () {
+  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+
+/* -------------------------------------------------------------- loop */
+function lerpAngle(a, b, t) {
+  let d = ((b - a + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI;
+  return a + d * t;
+}
+
+function animateCat(dt, t) {
+  const moving = (anim.mode === 'roam' || anim.mode === 'approach') &&
+    anim.target.distanceTo(catRoot.position) > .08;
+  if (moving) {
+    const d = anim.target.clone().sub(catRoot.position);
+    const dist = d.length();
+    const desired = Math.atan2(d.x, d.z);
+    anim.heading = lerpAngle(anim.heading, desired, Math.min(1, dt * 5));
+    const fast = anim.mode === 'approach';
+    const max = fast ? 1.85 : 1.15;
+    anim.speed += (max - anim.speed) * Math.min(1, dt * 4);
+    d.normalize();
+    catRoot.position.addScaledVector(d, Math.min(anim.speed * dt, dist));
+    anim.phase += dt * anim.speed * 8.5;
+  } else {
+    anim.speed += (0 - anim.speed) * Math.min(1, dt * 7);
+    anim.phase += dt * 1.4;
+  }
+  catRoot.rotation.y = anim.heading;
+
+  /* state timing */
+  if (anim.mode === 'roam' || anim.mode === 'approach') {
+    if (!moving) arrive();
+  } else {
+    anim.timer += dt;
+    if (anim.mode === 'stay') anim.hold = Math.max(0, (anim.deadline - performance.now()) / 1000);
+    else anim.hold -= dt;
+    if (anim.hold <= 0) {
+      marker.visible = markerDot.visible = false;
+      hearts.forEach(h => h.visible = false);
+      if (anim.mode === 'stay') setStatus('Mimi läuft wieder frei durch die Küche …');
+      nextRoam();
+    }
+  }
+
+  const targetSit = (anim.mode === 'stay' || anim.action === 'sit' || anim.action === 'window') ? 1 : 0;
+  anim.sit += (targetSit - anim.sit) * Math.min(1, dt * 3.4);
+  const targetPitch = (anim.action === 'drink' || anim.action === 'sniff') ? .62 : (anim.action === 'window' ? -.28 : 0);
+  anim.headPitch += (targetPitch - anim.headPitch) * Math.min(1, dt * 4);
+  const targetYaw = anim.mode === 'stay' ? .42 : (anim.action === 'window' ? -.75 : 0);
+  anim.headYaw += (targetYaw - anim.headYaw) * Math.min(1, dt * 3);
+
+  /* legs */
+  const amp = Math.min(.55, anim.speed * .34);
+  legs.forEach(function (leg, i) {
+    const front = leg.userData.front;
+    const off = (i === 0 || i === 3) ? 0 : Math.PI;
+    let swing = Math.sin(anim.phase + off) * amp;
+    if (front && anim.action === 'yarn') swing = Math.sin(t * 12) * .55;
+    let sitRot = front ? -.06 : -1.15;
+    leg.rotation.x = swing * (front ? 1 : .7) + sitRot * anim.sit;
+    leg.position.y = leg.userData.base - anim.sit * (front ? .02 : .12);
+  });
+  catBob.position.y = Math.sin(anim.phase * 2) * .022 * Math.min(1, anim.speed) - anim.sit * .13;
+  catBob.rotation.z = Math.sin(anim.phase) * .025 * Math.min(1, anim.speed);
+  body.scale.y = .38 * (1 + .018 * Math.sin(t * 2.3));
+
+  /* head */
+  headPivot.rotation.x = anim.headPitch + Math.sin(t * 2.1) * .02;
+  headPivot.rotation.y = anim.headYaw + Math.sin(t * .7) * .06;
+  headPivot.rotation.z = anim.mode === 'stay' ? Math.sin(t * 1.8) * .05 : 0;
+  headPivot.position.y = 1.03 + (anim.action === 'drink' ? -.12 : 0) * .8;
+
+  /* blink */
+  anim.nextBlink -= dt;
+  if (anim.nextBlink <= 0) { anim.blink = .16; anim.nextBlink = rnd(2, 5); }
+  if (anim.blink > 0) anim.blink -= dt;
+  const eyeY = anim.blink > 0 ? .12 : 1;
+  if (headPivot.userData.eyeL) headPivot.userData.eyeL.scale.y = eyeY;
+  if (headPivot.userData.eyeR) headPivot.userData.eyeR.scale.y = eyeY;
+
+  /* tail */
+  const curl = anim.sit;
+  for (let i = 0; i < tailSegs.length; i++) {
+    const f = i / (tailSegs.length - 1);
+    const sway = Math.sin(t * 3 - i * .55) * (.06 + f * .12);
+    const rise = Math.sin(f * Math.PI * .78) * .62;
+    const seg = tailSegs[i];
+    seg.position.set(
+      sway + curl * (-.34 * f * f),
+      .76 + rise * (1 - curl) + curl * (.1 - f * .05),
+      -.62 - f * .78 * (1 - curl) - curl * (.12 + f * .12)
+    );
+    seg.rotation.z = Math.sin(t * 2 - i * .5) * .12;
+  }
+
+  /* marker + hearts */
+  if (marker.visible) {
+    const s = 1 + Math.sin(t * 5) * .08;
+    marker.scale.set(s, s, 1);
+    marker.material.opacity = .5 + Math.sin(t * 5) * .2;
+  }
+  if (anim.mode === 'stay') {
+    anim.heartT += dt;
+    hearts.forEach(function (h, i) {
+      const k = (anim.heartT * .55 + i / hearts.length) % 1;
+      h.visible = true;
+      h.position.set(catRoot.position.x + Math.sin(k * 6 + i) * .22, 1.5 + k * .9, catRoot.position.z + Math.cos(k * 5 + i) * .2);
+      h.material.opacity = Math.sin(k * Math.PI) * .95;
+      const sc = .16 + k * .1; h.scale.set(sc, sc, sc);
+    });
+    catBob.rotation.y = Math.sin(t * 7) * .02;
+  } else {
+    catBob.rotation.y = 0;
+    hearts.forEach(function (h) { h.visible = false; });
+  }
+
+  /* yarn reacts when played with */
+  yarn.rotation.y += (anim.action === 'yarn' && anim.mode === 'act' ? dt * 5 : dt * .15);
+  const yarnHome = new THREE.Vector3(-1.85, .14, 1.75);
+  if (anim.action === 'yarn' && anim.mode === 'act') {
+    yarn.position.x = yarnHome.x + Math.sin(t * 12) * .12;
+    yarn.position.z = yarnHome.z + Math.cos(t * 9) * .1;
+  } else yarn.position.lerp(yarnHome, Math.min(1, dt * 3));
+}
+
+function frame() {
+  requestAnimationFrame(frame);
+  const dt = Math.min(clock.getDelta(), .05);
+  const t = clock.elapsedTime;
+  animateCat(dt, t);
+  bulb.intensity = .43 + Math.sin(t * 2) * .012;
+  renderer.render(scene, camera);
+}
+frame();
+setStatus('Mimi erkundet die Küche …');
+})();
+</script>
+</body>
+</html>

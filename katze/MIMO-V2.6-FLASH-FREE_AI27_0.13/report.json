@@ -1,0 +1,63 @@
+{
+  "checks": [
+    {
+      "name": "Spiel läuft (Render-Frames)",
+      "ok": true,
+      "detail": "frames=7"
+    },
+    {
+      "name": "Startzustand = wander",
+      "ok": true,
+      "detail": "wander"
+    },
+    {
+      "name": "Katze wandert frei",
+      "ok": true,
+      "detail": "maxStep=1.68 total=3.07 m"
+    },
+    {
+      "name": "Katze auf Screen sichtbar",
+      "ok": true,
+      "detail": "{\"x\": 949.6299440283397, \"y\": 389.12376736621025, \"visible\": true}"
+    },
+    {
+      "name": "Klick startet Folgen/Stay",
+      "ok": true,
+      "detail": "follow"
+    },
+    {
+      "name": "Katze kommt zum User (stay)",
+      "ok": true,
+      "detail": "stayTimer=2"
+    },
+    {
+      "name": "Nah am User-Punkt",
+      "ok": true,
+      "detail": "dist=0.00 m"
+    },
+    {
+      "name": "Nach 5s: wieder frei (wander/interact)",
+      "ok": true,
+      "detail": "interact"
+    },
+    {
+      "name": "Interaktion/Gegenstände (state enthalten)",
+      "ok": true,
+      "detail": "seen=['interact', 'wander']"
+    },
+    {
+      "name": "Zweiter Klick funktioniert",
+      "ok": true,
+      "detail": "follow"
+    },
+    {
+      "name": "Keine Console-Fehler",
+      "ok": true,
+      "detail": "console=[] page=[]"
+    }
+  ],
+  "console_errors": [],
+  "page_errors": [],
+  "passed": 11,
+  "total": 11
+}

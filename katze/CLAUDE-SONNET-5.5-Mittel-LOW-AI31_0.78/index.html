@@ -1,0 +1,495 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Katze in der Küche</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;background:#1a1612;font-family:system-ui,Segoe UI,sans-serif}
+  canvas{display:block;cursor:pointer}
+  #hud{position:fixed;left:16px;top:14px;color:#fff;background:rgba(0,0,0,.45);padding:10px 14px;border-radius:12px;
+       font-size:15px;line-height:1.4;pointer-events:none;max-width:70vw;backdrop-filter:blur(4px)}
+  #hud b{color:#ffcf8a}
+</style>
+</head>
+<body>
+<div id="hud">Lade …</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r152/three.min.js"></script>
+<script>window.THREE||document.write('<script src="https://cdn.jsdelivr.net/npm/three@0.152.2/build/three.min.js"><\/script>')</script>
+<script>
+(function(){
+const hud=document.getElementById('hud');
+if(!window.THREE){hud.textContent='three.js konnte nicht geladen werden (Internetverbindung nötig).';return;}
+
+/* ---------- Renderer / Szene ---------- */
+const renderer=new THREE.WebGLRenderer({antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.setSize(innerWidth,innerHeight);
+renderer.shadowMap.enabled=true;
+renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+renderer.toneMapping=THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure=1.1;
+renderer.outputColorSpace=THREE.SRGBColorSpace;
+renderer.useLegacyLights=true;
+document.body.appendChild(renderer.domElement);
+
+const scene=new THREE.Scene();
+scene.background=new THREE.Color(0x1b1713);
+const camera=new THREE.PerspectiveCamera(48,innerWidth/innerHeight,.1,60);
+const CAM=new THREE.Vector3(0.4,2.5,6.6);
+camera.position.copy(CAM);
+const LOOK=new THREE.Vector3(0,0.75,-0.4);
+camera.lookAt(LOOK);
+
+/* ---------- Helfer ---------- */
+const M=(c,r=.8,m=0)=>new THREE.MeshStandardMaterial({color:c,roughness:r,metalness:m});
+function add(geo,mat,x,y,z,parent=scene,shadow=true){
+  const m=new THREE.Mesh(geo,mat);m.position.set(x,y,z);
+  m.castShadow=shadow;m.receiveShadow=true;parent.add(m);return m;
+}
+const box=(w,h,d,mat,x,y,z,p)=>add(new THREE.BoxGeometry(w,h,d),mat,x,y,z,p);
+const cyl=(rt,rb,h,mat,x,y,z,p,seg=24)=>add(new THREE.CylinderGeometry(rt,rb,h,seg),mat,x,y,z,p);
+const sph=(r,mat,x,y,z,p)=>add(new THREE.SphereGeometry(r,24,18),mat,x,y,z,p);
+function canvasTex(w,h,draw,rx=1,ry=1){
+  const c=document.createElement('canvas');c.width=w;c.height=h;draw(c.getContext('2d'),w,h);
+  const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(rx,ry);
+  t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=8;return t;
+}
+const rnd=(a,b)=>a+Math.random()*(b-a);
+const wrap=a=>{while(a>Math.PI)a-=2*Math.PI;while(a<-Math.PI)a+=2*Math.PI;return a};
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+
+/* ---------- Licht ---------- */
+scene.add(new THREE.HemisphereLight(0xdfeaff,0x7a6650,.85));
+const sun=new THREE.DirectionalLight(0xfff1d6,1.7);
+sun.position.set(-8,6,2);sun.target.position.set(-1,0,0);scene.add(sun,sun.target);
+sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);sun.shadow.bias=-.0004;
+Object.assign(sun.shadow.camera,{left:-7,right:7,top:7,bottom:-7,near:1,far:25});
+const lamp=new THREE.PointLight(0xffd9a0,.9,9,2);lamp.position.set(1.4,1.9,.6);scene.add(lamp);
+
+/* ---------- Küche ---------- */
+// Boden (Fliesen)
+const floorTex=canvasTex(256,256,(g,w,h)=>{
+  for(let i=0;i<2;i++)for(let j=0;j<2;j++){
+    g.fillStyle=(i+j)%2?'#c9b79a':'#ddd0b8';g.fillRect(i*128,j*128,128,128);
+    for(let k=0;k<400;k++){g.fillStyle=`rgba(90,70,40,${Math.random()*.06})`;g.fillRect(i*128+Math.random()*128,j*128+Math.random()*128,3,3);}
+  }
+  g.strokeStyle='#8f8167';g.lineWidth=3;
+  for(let i=0;i<=2;i++){g.beginPath();g.moveTo(i*128,0);g.lineTo(i*128,h);g.stroke();g.beginPath();g.moveTo(0,i*128);g.lineTo(w,i*128);g.stroke();}
+},4,3.5);
+const floor=new THREE.Mesh(new THREE.PlaneGeometry(8,7),new THREE.MeshStandardMaterial({map:floorTex,roughness:.45}));
+floor.rotation.x=-Math.PI/2;floor.receiveShadow=true;scene.add(floor);
+
+const wallMat=M(0xf2e6cf,.95), wallSide=M(0xe3d9bf,.95);
+const back=new THREE.Mesh(new THREE.PlaneGeometry(8,3.2),wallMat);back.position.set(0,1.6,-3.5);back.receiveShadow=true;scene.add(back);
+const left=new THREE.Mesh(new THREE.PlaneGeometry(7,3.2),wallSide);left.rotation.y=Math.PI/2;left.position.set(-4,1.6,0);left.receiveShadow=true;scene.add(left);
+const right=new THREE.Mesh(new THREE.PlaneGeometry(7,3.2),wallSide);right.rotation.y=-Math.PI/2;right.position.set(4,1.6,0);right.receiveShadow=true;scene.add(right);
+// Sockelleiste
+box(8,.12,.03,M(0xffffff,.6),0,.06,-3.485);
+box(.03,.12,7,M(0xffffff,.6),-3.985,.06,0);
+box(.03,.12,7,M(0xffffff,.6),3.985,.06,0);
+// Fliesenspiegel
+const tileTex=canvasTex(256,128,(g,w,h)=>{
+  g.fillStyle='#f6f6f2';g.fillRect(0,0,w,h);g.strokeStyle='#cfcfc6';g.lineWidth=2;
+  for(let r=0;r<4;r++){const y=r*32;g.beginPath();g.moveTo(0,y);g.lineTo(w,y);g.stroke();
+    const off=r%2?32:0;for(let x=off;x<=w;x+=64){g.beginPath();g.moveTo(x,y);g.lineTo(x,y+32);g.stroke();}}
+},6,1.2);
+box(6.3,.6,.02,new THREE.MeshStandardMaterial({map:tileTex,roughness:.3}),-0.85,1.2,-3.49);
+
+// Fenster (linke Wand)
+const frameMat=M(0xfafafa,.5);
+const glass=new THREE.Mesh(new THREE.PlaneGeometry(1.7,1.3),new THREE.MeshBasicMaterial({color:0xcfeaff}));
+glass.rotation.y=Math.PI/2;glass.position.set(-3.97,1.75,-0.2);scene.add(glass);
+box(.08,.08,1.8,frameMat,-3.93,2.42,-.2);box(.08,.08,1.8,frameMat,-3.93,1.08,-.2);
+box(.08,1.42,.08,frameMat,-3.93,1.75,-1.05);box(.08,1.42,.08,frameMat,-3.93,1.75,.65);
+box(.08,1.3,.05,frameMat,-3.93,1.75,-.2);box(.08,.05,1.7,frameMat,-3.93,1.75,-.2);
+box(.25,.05,2.0,frameMat,-3.85,1.03,-.2);
+box(.1,1.6,.35,M(0xc9806a,.9),-3.9,1.75,-1.2);box(.1,1.6,.35,M(0xc9806a,.9),-3.9,1.75,.8);
+
+// Bilder & Uhr
+const clock=cyl(.22,.22,.04,M(0xffffff,.4),1.0,2.3,-3.47,scene);clock.rotation.x=Math.PI/2;
+box(.02,.16,.01,M(0x222222),1.0,2.34,-3.44);box(.12,.02,.01,M(0x222222),1.05,2.3,-3.44);
+box(.04,.7,1.0,M(0x5b3a24,.6),3.95,1.9,-0.8);box(.02,.6,.9,M(0xb7d3a8,.9),3.93,1.9,-0.8);
+box(.04,.6,.8,M(0x5b3a24,.6),3.95,1.9,1.0);box(.02,.5,.7,M(0xe9b8a0,.9),3.93,1.9,1.0);
+
+// Küchenzeile an der Rückwand
+const cabMat=M(0xe8dcc4,.7), doorMat=M(0x6f8f7a,.6), topMat=M(0x3a3a3e,.25,.1), steel=M(0xb9bec4,.3,.8);
+box(6.2,.86,.65,cabMat,-0.8,.43,-3.175);
+for(let x=-3.7;x<2.2;x+=.6){
+  box(.56,.7,.02,doorMat,x+.0,.46,-2.84);
+  cyl(.012,.012,.16,steel,x+.2,.6,-2.81,scene,8);
+}
+box(6.3,.05,.72,topMat,-0.8,.885,-3.14);
+// Oberschränke
+for(const [x0,x1] of [[-3.9,-1.0],[0.3,2.2]]){
+  const w=x1-x0;box(w,.75,.36,cabMat,(x0+x1)/2,2.2,-3.32);
+  for(let x=x0+.3;x<x1;x+=.6){box(.56,.7,.02,doorMat,x,2.2,-3.13);cyl(.012,.012,.14,steel,x+.2,2.0,-3.1,scene,8);}
+}
+// Dunstabzug + Herd
+box(.9,.12,.5,steel,-0.35,1.9,-3.25);
+const hood=add(new THREE.CylinderGeometry(.25,.5,.45,4,1),steel,-0.35,2.2,-3.3);hood.rotation.y=Math.PI/4;hood.scale.z=.6;
+for(const [dx,dz] of [[-.2,-.15],[.2,-.15],[-.2,.15],[.2,.15]]) cyl(.1,.1,.02,M(0x111111,.3),-0.35+dx,.925,-3.14+dz*.6,scene);
+// Spüle
+box(.85,.012,.46,M(0x8a8f95,.2,.9),-2.3,.915,-3.12);
+cyl(.02,.02,.3,steel,-2.3,1.07,-3.4,scene,10);box(.02,.02,.14,steel,-2.3,1.2,-3.34);
+// Kühlschrank
+box(.95,2.05,.8,M(0xd5d9de,.3,.7),3.05,1.025,-3.08);
+box(.95,.02,.01,M(0x555a60),3.05,1.3,-2.67);
+box(.03,.5,.04,steel,2.68,1.6,-2.64);box(.03,.7,.04,steel,2.68,.8,-2.64);
+// Dekoration auf der Arbeitsfläche
+const kettle=cyl(.1,.12,.2,steel,-0.35,1.02,-3.1,scene);kettle.position.y=1.05;
+cyl(.015,.015,.16,M(0x222222),-0.35,1.2,-3.1,scene,8);
+box(.5,.03,.3,M(0xc89a62,.7),-1.4,.93,-3.1);
+cyl(.08,.08,.22,M(0xf1f1ee,.5),-1.1,1.01,-3.35);cyl(.07,.07,.2,M(0xd9a441,.5),-1.4,1.04,-3.4);
+box(.3,.1,.14,M(0xcb8a4a,.9),-1.5,.99,-3.1);
+// Zimmerpflanze Boden
+const potMat=M(0xb5543a,.8);
+cyl(.26,.2,.4,potMat,3.3,.2,-1.7);
+for(let i=0;i<9;i++){const a=i/9*Math.PI*2,l=add(new THREE.SphereGeometry(.22,10,8),M(0x3e8a45,.7),3.3+Math.cos(a)*.22,.7+Math.random()*.4,-1.7+Math.sin(a)*.22);l.scale.set(.6,1.5,.3);l.rotation.z=Math.cos(a)*.5;l.rotation.x=Math.sin(a)*.5;}
+
+// Tisch + Stühle
+const wood=M(0x8a5a35,.55), woodL=M(0xb88556,.55);
+const tx=1.4,tz=.6;
+box(1.4,.06,.9,woodL,tx,.75,tz);
+for(const [dx,dz] of [[-.62,-.38],[.62,-.38],[-.62,.38],[.62,.38]]) box(.07,.72,.07,wood,tx+dx,.36,tz+dz);
+function chair(x,z,rot){
+  const g=new THREE.Group();g.position.set(x,0,z);g.rotation.y=rot;scene.add(g);
+  box(.44,.05,.44,wood,0,.45,0,g);
+  for(const [dx,dz] of [[-.19,-.19],[.19,-.19],[-.19,.19],[.19,.19]]) box(.04,.43,.04,wood,dx,.215,dz,g);
+  box(.44,.45,.04,wood,0,.7,-.2,g);
+  return g;
+}
+chair(1.4,1.6,Math.PI);chair(3.0,.6,-Math.PI/2);chair(-.2,.6,Math.PI/2);
+// Tischdeko
+const bowlMat=M(0xf0ede4,.4);
+const fb=cyl(.2,.12,.1,bowlMat,tx,.83,tz);
+const fruitCols=[0xd62f2f,0xe9a52b,0x7bb33a,0xd62f2f];
+fruitCols.forEach((c,i)=>sph(.07,M(c,.5),tx+Math.cos(i*1.6)*.07,.92,tz+Math.sin(i*1.6)*.07));
+cyl(.045,.04,.09,M(0x2d6cdf,.5),tx-.45,.83,tz+.2);
+box(.5,.01,.35,M(0xc43d3d,.9),tx+.2,.785,tz-.2);
+// Hängelampe
+cyl(.01,.01,1.1,M(0x222222),tx,2.45,tz,scene,6);
+const shade=add(new THREE.ConeGeometry(.3,.25,24,1,true),new THREE.MeshStandardMaterial({color:0xe9c46a,side:THREE.DoubleSide,roughness:.5}),tx,1.88,tz);
+sph(.07,new THREE.MeshBasicMaterial({color:0xfff2c0}),tx,1.85,tz).castShadow=false;
+
+// Teppich (Sonnenplatz) + Näpfe
+const rug=new THREE.Mesh(new THREE.CircleGeometry(1.05,48),new THREE.MeshStandardMaterial({color:0xb45a4a,roughness:1}));
+rug.rotation.x=-Math.PI/2;rug.position.set(-2.6,.012,1.3);rug.receiveShadow=true;scene.add(rug);
+const rug2=new THREE.Mesh(new THREE.RingGeometry(.55,.7,48),new THREE.MeshStandardMaterial({color:0xf0d9a8,roughness:1}));
+rug2.rotation.x=-Math.PI/2;rug2.position.set(-2.6,.014,1.3);scene.add(rug2);
+const matNapf=M(0x3e6fb0,.4);
+cyl(.15,.11,.07,matNapf,-3.0,.035,-2.2);cyl(.125,.125,.02,M(0x8b5a2b,.9),-3.0,.07,-2.2);
+for(let i=0;i<14;i++)sph(.025,M(0x6b4423,.9),-3.0+rnd(-.08,.08),.085,-2.2+rnd(-.08,.08));
+cyl(.15,.11,.07,matNapf,-2.5,.035,-2.2);cyl(.13,.13,.02,M(0x9bd0ff,.1,.2),-2.5,.065,-2.2);
+// Mülleimer
+cyl(.2,.17,.55,M(0x9aa0a6,.35,.7),-3.55,.275,-1.0);
+
+/* Ball */
+const ball=sph(.1,M(0xd8453a,.6),-0.8,.1,1.9);
+const ballVel=new THREE.Vector2();
+const stripe=new THREE.Mesh(new THREE.TorusGeometry(.1,.008,6,24),M(0xffe3a0));ball.add(stripe);
+
+/* ---------- Katze ---------- */
+function furTexture(stripes){
+  return canvasTex(256,256,(g,w,h)=>{
+    const grd=g.createLinearGradient(0,0,0,h);grd.addColorStop(0,'#e29640');grd.addColorStop(1,'#cf7b2c');
+    g.fillStyle=grd;g.fillRect(0,0,w,h);
+    if(stripes){
+      for(let y=0;y<h;y+=26){
+        const yy=y+Math.random()*6;g.fillStyle='rgba(110,52,14,.6)';g.beginPath();g.moveTo(0,yy);
+        for(let x=0;x<=w;x+=16)g.lineTo(x,yy+Math.sin(x*.12+y)*3);
+        for(let x=w;x>=0;x-=16)g.lineTo(x,yy+10+Math.sin(x*.12+y)*3);
+        g.closePath();g.fill();
+      }
+    }
+    for(let i=0;i<12000;i++){
+      g.fillStyle=Math.random()<.5?'rgba(255,215,160,.22)':'rgba(80,35,8,.18)';
+      g.fillRect(Math.random()*w,Math.random()*h,1.4,Math.random()*6+2);
+    }
+  });
+}
+const furStripe=new THREE.MeshStandardMaterial({map:furTexture(true),roughness:.95});
+const furPlain=new THREE.MeshStandardMaterial({map:furTexture(false),roughness:.95});
+const white=M(0xf6f0e6,1);
+const pink=M(0xf0a6a6,.6);
+
+const catRoot=new THREE.Group();scene.add(catRoot);
+const rig=new THREE.Group();rig.position.set(0,0,-.25);catRoot.add(rig);
+function part(geo,mat,x,y,z,sx=1,sy=1,sz=1,parent=rig){
+  const m=new THREE.Mesh(geo,mat);m.position.set(x,y,z);m.scale.set(sx,sy,sz);parent.add(m);return m;
+}
+const S1=new THREE.SphereGeometry(1,32,24);
+const S1z=new THREE.SphereGeometry(1,32,24).rotateX(Math.PI/2); // Pole entlang z -> Querstreifen
+part(S1z,furStripe,0,.40,.22,.17,.19,.44);          // Rumpf
+part(S1z,furStripe,0,.40,.46,.19,.21,.2);           // Brust
+part(S1z,furStripe,0,.38,-.02,.2,.21,.2);           // Hüfte
+part(S1,white,0,.33,.6,.1,.13,.09);                 // weiße Brust
+part(S1,white,0,.25,.25,.09,.06,.3);                // heller Bauch
+
+const head=new THREE.Group();head.position.set(0,.57,.64);rig.add(head);
+part(S1,furPlain,0,0,0,.15,.13,.14,head);
+part(S1,furPlain,.085,-.04,.04,.075,.06,.07,head);part(S1,furPlain,-.085,-.04,.04,.075,.06,.07,head);
+part(S1,white,0,-.045,.105,.065,.05,.06,head);
+part(S1,pink,0,-.018,.158,.017,.012,.012,head);
+// Stirnzeichnung
+for(const dx of [-.03,0,.03]) part(S1,M(0x7a3a10,1),dx,.105,.06,.007,.002,.05,head);
+// Ohren
+const earGeo=new THREE.ConeGeometry(.06,.13,4);
+for(const s of [-1,1]){
+  const e=part(earGeo,furPlain,s*.085,.12,-.02,1,1,.6,head);e.rotation.set(-.1,Math.PI/4,-s*.28);
+  const i=part(new THREE.ConeGeometry(.04,.1,4),pink,s*.085,.115,.003,1,1,.4,head);i.rotation.set(-.1,Math.PI/4,-s*.28);
+}
+// Augen
+const eyes=[];
+for(const s of [-1,1]){
+  const eg=new THREE.Group();eg.position.set(s*.058,.028,.105);head.add(eg);
+  part(S1,new THREE.MeshStandardMaterial({color:0x9bd84a,roughness:.15,emissive:0x2a4a08}),0,0,0,.03,.03,.02,eg);
+  part(S1,M(0x050505,.2),0,0,.014,.008,.024,.006,eg);
+  eyes.push(eg);
+}
+// Schnurrhaare
+const whMat=new THREE.LineBasicMaterial({color:0xffffff,transparent:true,opacity:.85});
+for(const s of [-1,1])for(let i=0;i<3;i++){
+  const pts=[new THREE.Vector3(s*.05,-.035,.15),new THREE.Vector3(s*.17,-.03+(i-1)*.035,.16),new THREE.Vector3(s*.24,-.045+(i-1)*.05,.14)];
+  head.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts),whMat));
+}
+// Beine
+function makeLeg(x,z,front){
+  const g=new THREE.Group();g.position.set(x,.32,z);rig.add(g);
+  part(new THREE.CylinderGeometry(front?.04:.052,.032,.3,12),furStripe,0,-.15,0,1,1,1,g);
+  part(S1,white,0,-.295,.025,.05,.034,.07,g);
+  if(!front)part(S1,furStripe,0,-.04,0,.07,.13,.12,g);
+  return g;
+}
+const legFL=makeLeg(-.09,.46,true),legFR=makeLeg(.09,.46,true),legBL=makeLeg(-.1,.02,false),legBR=makeLeg(.1,.02,false);
+// Schwanz
+const tail=[];let tp=rig;
+for(let i=0;i<9;i++){
+  const seg=new THREE.Group();
+  if(i===0)seg.position.set(0,.42,-.18);else seg.position.y=.095;
+  tp.add(seg);
+  part(new THREE.CylinderGeometry(.03-i*.0018,.034-i*.0018,.1,10),i>6?furPlain:furStripe,0,.05,0,1,1,1,seg);
+  if(i<8)part(S1,furStripe,0,.1,0,.032-i*.0018,.032-i*.0018,.032-i*.0018,seg);
+  tail.push(seg);tp=seg;
+}
+catRoot.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true;}});
+
+/* ---------- Verhalten ---------- */
+const BOUNDS={x0:-3.5,x1:3.5,z0:-2.3,z1:3.35};
+const obstacles=[{x:1.4,z:.6,r:.95},{x:1.4,z:1.6,r:.3},{x:3.0,z:.6,r:.3},{x:-.2,z:.6,r:.3},{x:3.3,z:-1.7,r:.3},{x:-3.55,z:-1.0,r:.2}];
+const USER={x:0.3,z:3.0};
+const cat={x:-1.5,y:0,z:.9,h:.6,speed:0};
+const pose={sit:0,pitch:0,yaw:0,crouch:0,swat:0,air:0};
+const tgt={sit:0,pitch:0,yaw:0,crouch:0,swat:0,air:0};
+let mode='idle',t=1.2,stage=0,cur=null,called=false,waitT=0,idleSit=false,sub=0,count=0,lastName='',wTarget=null,phase=0,clock0=0,blinkT=3,status='';
+
+const INTER=[
+  {name:'food', stand:[-3.0,-1.62],face:[-3.0,-2.2],dur:4.5,act:'eat',text:'frisst etwas Trockenfutter 🐟'},
+  {name:'water',stand:[-2.5,-1.62],face:[-2.5,-2.2],dur:3.5,act:'eat',text:'trinkt Wasser 💧'},
+  {name:'rug',  stand:[-2.6,1.3],face:[-2.6,3],dur:5,act:'groom',text:'putzt sich im Sonnenfleck ☀️'},
+  {name:'plant',stand:[2.75,-1.2],face:[3.3,-1.7],dur:3,act:'sniff',text:'schnuppert an der Pflanze 🌿'},
+  {name:'ball'},{name:'chair'}
+];
+function setStatus(s){status=s;hud.innerHTML='<b>Klick</b> irgendwo – die Katze kommt zu dir und bleibt 5 s.<br>'+s;}
+function resetTgt(){tgt.sit=0;tgt.pitch=0;tgt.yaw=0;tgt.crouch=0;tgt.swat=0;tgt.air=0;}
+const faceAngle=(x,z)=>Math.atan2(x-cat.x,z-cat.z);
+
+function inObstacle(x,z,m=.45){return obstacles.some(o=>Math.hypot(x-o.x,z-o.z)<o.r+m);}
+function walkTo(tx,tz,speed,dt,stop){
+  const dx=tx-cat.x,dz=tz-cat.z,d=Math.hypot(dx,dz);
+  if(d<stop){cat.speed+=(0-cat.speed)*Math.min(1,dt*8);return true;}
+  let vx=dx/d,vz=dz/d;const gx=vx,gz=vz;
+  for(const o of obstacles){
+    const R=o.r+.42;if(Math.hypot(tx-o.x,tz-o.z)<R)continue;
+    const ox=cat.x-o.x,oz=cat.z-o.z,od=Math.hypot(ox,oz)||.001;
+    if(od<R+.3){
+      const k=(R+.3-od)/(R+.3)*2.4;
+      let tx1=-oz/od,tz1=ox/od;if(tx1*gx+tz1*gz<0){tx1=-tx1;tz1=-tz1;}
+      vx+=ox/od*k*.8+tx1*k;vz+=oz/od*k*.8+tz1*k;
+    }
+  }
+  const diff=wrap(Math.atan2(vx,vz)-cat.h);
+  cat.h+=clamp(diff,-5*dt,5*dt);
+  let ts=speed*Math.max(0,1-Math.abs(diff)/1.1)*Math.min(1,.35+d);
+  cat.speed+=(ts-cat.speed)*Math.min(1,dt*6);
+  cat.x=clamp(cat.x+Math.sin(cat.h)*cat.speed*dt,BOUNDS.x0,BOUNDS.x1);
+  cat.z=clamp(cat.z+Math.cos(cat.h)*cat.speed*dt,BOUNDS.z0,BOUNDS.z1);
+  return false;
+}
+function turnTo(a,dt){
+  const diff=wrap(a-cat.h);cat.h+=clamp(diff,-4*dt,4*dt);
+  cat.speed+=(0-cat.speed)*Math.min(1,dt*8);
+  return Math.abs(diff)<.07;
+}
+function goIdle(sec){mode='idle';t=sec;resetTgt();cat.y=0;idleSit=Math.random()<.45;stage=0;}
+function pickNext(){
+  resetTgt();
+  if(Math.random()<.7){
+    let c;do{c=INTER[Math.floor(Math.random()*INTER.length)];}while(c.name===lastName);
+    cur=c;lastName=c.name;mode='interact';stage=0;sub=0;count=0;
+    setStatus('Die Katze geht zu: '+({food:'Futternapf',water:'Wassernapf',rug:'Teppich',plant:'Pflanze',ball:'Spielball',chair:'Stuhl'})[c.name]);
+  }else{
+    let x,z,n=0;do{x=rnd(BOUNDS.x0,BOUNDS.x1);z=rnd(BOUNDS.z0,BOUNDS.z1);n++;}while((inObstacle(x,z)||Math.hypot(x-cat.x,z-cat.z)<1.5)&&n<50);
+    wTarget={x,z};mode='wander';setStatus('Die Katze streift durch die Küche …');
+  }
+}
+function ballUpdate(dt){
+  const sp=ballVel.length();
+  if(sp>.01){
+    ball.position.x+=ballVel.x*dt;ball.position.z+=ballVel.y*dt;
+    ballVel.multiplyScalar(Math.exp(-1.3*dt));
+    if(ball.position.x<-3.7||ball.position.x>3.7){ballVel.x*=-.7;ball.position.x=clamp(ball.position.x,-3.7,3.7);}
+    if(ball.position.z<-2.5||ball.position.z>3.4){ballVel.y*=-.7;ball.position.z=clamp(ball.position.z,-2.5,3.4);}
+    for(const o of obstacles){
+      const ox=ball.position.x-o.x,oz=ball.position.z-o.z,od=Math.hypot(ox,oz),R=o.r+.1;
+      if(od<R){const nx=ox/od,nz=oz/od;const dot=ballVel.x*nx+ballVel.y*nz;if(dot<0){ballVel.x-=1.7*dot*nx;ballVel.y-=1.7*dot*nz;}
+        ball.position.x=o.x+nx*R;ball.position.z=o.z+nz*R;}
+    }
+    ball.rotation.z-=ballVel.x*dt/.1;ball.rotation.x+=ballVel.y*dt/.1;
+  }else ballVel.set(0,0);
+}
+
+function runInteraction(dt){
+  const I=cur;
+  if(I.name==='ball'){
+    if(stage===0){ if(walkTo(ball.position.x,ball.position.z,1.5,dt,.5)){stage=1;sub=.7;} }
+    else if(stage===1){
+      turnTo(faceAngle(ball.position.x,ball.position.z),dt);
+      sub-=dt;tgt.crouch=.5;tgt.pitch=.4;
+      if(sub<.35)tgt.swat=1;
+      if(sub<=.25&&sub>.2){ // Ball anstupsen
+        const a=cat.h+rnd(-.6,.6),v=rnd(2.2,3.2);ballVel.set(Math.sin(a)*v,Math.cos(a)*v);sub=.2-.0001;
+        setStatus('Die Katze spielt mit dem Ball 🧶');
+      }
+      if(sub<=0){stage=2;tgt.swat=0;tgt.crouch=0;tgt.pitch=0;}
+    } else if(stage===2){
+      const moving=ballVel.length()>.25;
+      const near=walkTo(ball.position.x,ball.position.z,2.0,dt,.45);
+      if(near&&!moving){count++;if(count>=4)goIdle(1);else{stage=1;sub=.7;}}
+    }
+    return;
+  }
+  if(I.name==='chair'){
+    const sx=-.2,sz=1.25,cx=-.2,cz=.6;
+    if(stage===0){ if(walkTo(sx,sz,1.2,dt,.08))stage=1; }
+    else if(stage===1){ if(turnTo(Math.PI,dt)){stage=2;sub=0;} }
+    else if(stage===2){ // Sprung nach oben
+      sub+=dt;tgt.crouch=sub<.35?1:0;
+      if(sub>.35){const u=clamp((sub-.35)/.8,0,1);
+        cat.x=sx+(cx-sx)*u;cat.z=sz+(cz-sz)*u;cat.y=.46*u+Math.sin(Math.PI*u)*.35;tgt.air=Math.sin(Math.PI*u);tgt.crouch=0;
+        if(u>=1){stage=3;sub=4.5;cat.y=.46;tgt.air=0;setStatus('Die Katze sitzt auf dem Stuhl 🪑');}
+      }
+    } else if(stage===3){
+      tgt.sit=1;tgt.yaw=Math.sin(clock0*.8)*.5;sub-=dt;if(called)sub=Math.min(sub,.2);
+      if(sub<=0){stage=4;sub=0;tgt.sit=0;}
+    } else if(stage===4){
+      sub+=dt;tgt.crouch=sub<.4?1:0;
+      if(sub>.4){const u=clamp((sub-.4)/.7,0,1);
+        cat.x=cx+(sx-cx)*u;cat.z=cz+(sz-cz)*u;cat.y=.46*(1-u)+Math.sin(Math.PI*u)*.25;tgt.air=Math.sin(Math.PI*u);tgt.crouch=0;
+        if(u>=1)goIdle(1);
+      }
+    }
+    return;
+  }
+  // generische Interaktionen
+  if(stage===0){ if(walkTo(I.stand[0],I.stand[1],1.15,dt,.06))stage=1; }
+  else if(stage===1){ if(turnTo(faceAngle(I.face[0],I.face[1]),dt)){stage=2;sub=I.dur;setStatus('Die Katze '+I.text);} }
+  else if(stage===2){
+    sub-=dt;cat.speed*=.9;
+    if(I.act==='eat'){tgt.pitch=.95+Math.sin(clock0*9)*.06;tgt.crouch=.8;}
+    if(I.act==='groom'){tgt.sit=1;tgt.pitch=.55+Math.sin(clock0*6)*.12;tgt.yaw=Math.sin(clock0*2.5)*.35;tgt.swat=.55+Math.sin(clock0*6)*.15;}
+    if(I.act==='sniff'){tgt.pitch=-.1+Math.sin(clock0*5)*.12;tgt.crouch=.2;tgt.yaw=Math.sin(clock0*1.5)*.3;}
+    if(sub<=0)goIdle(.8);
+  }
+}
+
+function think(dt){
+  const locked=mode==='interact'&&cur&&cur.name==='chair'&&stage>=2;
+  if(called&&!locked){
+    if(mode==='toUser'){called=false;}
+    else if(mode==='wait'){waitT=5;called=false;}
+    else{mode='toUser';stage=0;called=false;resetTgt();cat.y=0;setStatus('Miau! Die Katze kommt zu dir … 🐱');}
+  }
+  switch(mode){
+    case 'toUser':
+      if(stage===0){ if(walkTo(USER.x,USER.z,2.4,dt,.08))stage=1; }
+      else if(turnTo(faceAngle(CAM.x,CAM.z),dt)){mode='wait';waitT=5;}
+      break;
+    case 'wait':
+      tgt.sit=1;tgt.pitch=-.25;tgt.yaw=0;cat.speed*=.9;
+      waitT-=dt;setStatus('Die Katze sitzt bei dir … noch <b>'+Math.max(0,waitT).toFixed(1)+' s</b> 💛');
+      if(waitT<=0){goIdle(.5);setStatus('Die Katze zieht wieder los …');}
+      break;
+    case 'idle':
+      cat.speed*=.9;tgt.sit=idleSit?1:0;
+      if(idleSit){tgt.pitch=Math.sin(clock0*.9)*.15;tgt.yaw=Math.sin(clock0*.6)*.5;}
+      t-=dt;if(t<=0)pickNext();
+      break;
+    case 'wander':
+      if(walkTo(wTarget.x,wTarget.z,1.0,dt,.1))goIdle(rnd(.8,2.5));
+      break;
+    case 'interact': runInteraction(dt);break;
+  }
+  called=false;
+}
+
+/* ---------- Animation ---------- */
+function animate(dt){
+  for(const k in pose)pose[k]+=(tgt[k]-pose[k])*Math.min(1,dt*(k==='swat'||k==='air'?12:5));
+  phase+=cat.speed*dt*(5.2);
+  const amp=clamp(cat.speed/1.3,0,1)*.7*(1-pose.sit);
+  const sit=pose.sit;
+  catRoot.position.set(cat.x,cat.y,cat.z);catRoot.rotation.y=cat.h;
+  const moving=clamp(cat.speed/1.2,0,1);
+  const bob=Math.abs(Math.sin(phase))*.02*moving;
+  rig.position.y=-sit*.15-pose.crouch*.07+bob;
+  rig.rotation.x=-sit*.75+pose.crouch*.28*(1-sit)+Math.sin(clock0*1.6)*.006;
+  rig.rotation.z=Math.sin(phase)*.02*moving;
+  const air=pose.air;
+  const sw=Math.sin(phase);
+  legFL.rotation.x=sw*amp+sit*.75-air*.9;
+  legBR.rotation.x=sw*amp-air*-.8*0;
+  legFR.rotation.x=-sw*amp+sit*.75-air*.9-pose.swat*1.15;
+  legBL.rotation.x=-sw*amp+air*.9;
+  legBR.rotation.x=sw*amp+air*.9;
+  for(const l of [legFL,legFR]){l.scale.y=1+sit*.7;}
+  legBL.rotation.z=legBR.rotation.z=0;
+  // Kopf
+  head.position.y=.57-pose.pitch*.05+Math.sin(phase*2)*.006*moving;
+  head.rotation.x=pose.pitch+Math.sin(phase*2)*.03*moving;
+  head.rotation.y=pose.yaw;
+  head.rotation.z=Math.sin(clock0*.7)*.02;
+  // Blinzeln
+  blinkT-=dt;let be=1;if(blinkT<0){be=blinkT>-.12?.1:1;if(blinkT<-.12)blinkT=rnd(2.5,5);}
+  eyes.forEach(e=>e.scale.y=be);
+  // Schwanz
+  const calm=mode==='wait'||mode==='idle'?1:0;
+  const base=-1.2-sit*.55;
+  for(let i=0;i<tail.length;i++){
+    const w=Math.sin(clock0*(calm?1.4:2.4)-i*.55);
+    tail[i].rotation.x=(i===0?base:.11)+w*(i===0?.05:.07)*(calm?1.2:.7);
+    tail[i].rotation.z=Math.sin(clock0*1.5-i*.5)*(calm?.16:.07)+(i===0?Math.sin(phase)*.05*moving:0);
+  }
+}
+
+/* ---------- Eingabe / Loop ---------- */
+renderer.domElement.addEventListener('pointerdown',()=>{called=true;});
+let mx=0;addEventListener('pointermove',e=>{mx=(e.clientX/innerWidth-.5);});
+addEventListener('resize',()=>{renderer.setSize(innerWidth,innerHeight);camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();});
+
+setStatus('Die Katze schaut sich um …');
+let last=performance.now();
+function loop(now){
+  requestAnimationFrame(loop);
+  const dt=Math.min(.05,(now-last)/1000);last=now;clock0+=dt;
+  think(dt);ballUpdate(dt);animate(dt);
+  camera.position.x+=((CAM.x+mx*1.2)-camera.position.x)*.05;
+  camera.lookAt(LOOK);
+  renderer.render(scene,camera);
+}
+requestAnimationFrame(loop);
+window.__cat={get mode(){return mode},get stage(){return stage},get waitT(){return waitT},cat,get cur(){return cur&&cur.name},USER};
+})();
+</script>
+</body>
+</html>
