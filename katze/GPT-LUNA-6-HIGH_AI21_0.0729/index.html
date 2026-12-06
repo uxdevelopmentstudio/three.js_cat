@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f4eee3">
+  <title>Mimi in der Küche</title>
+  <style>
+    :root{font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;color:#352b25;background:#f4eee3;font-synthesis:none}
+    *{box-sizing:border-box}body{margin:0;min-height:100vh;padding:20px;display:grid;place-items:center;background:radial-gradient(ellipse at 50% 0%,#fffaf1 0,#f4eee3 72%)}
+    .app{width:min(1440px,100%);border:1px solid #e8dfd2;border-radius:22px;background:#fffdf9;box-shadow:0 24px 80px #57422a1a;overflow:hidden}
+    header{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:18px 24px;border-bottom:1px solid #eee7dc}
+    .brand{display:flex;align-items:center;gap:13px}.brand-icon{width:42px;height:42px;border-radius:14px;display:grid;place-items:center;background:#f6e8d4;font-size:23px}
+    .eyebrow{margin:0 0 2px;color:#a27954;font-size:10px;font-weight:800;letter-spacing:.16em;text-transform:uppercase}h1{margin:0;font:600 23px/1.1 Georgia,serif;letter-spacing:-.02em}
+    .hint{display:flex;align-items:center;gap:9px;color:#76685a;font-size:12px}.live{width:8px;height:8px;border-radius:50%;background:#79a879;box-shadow:0 0 0 4px #79a87922}
+    .stage{position:relative;min-height:560px;height:min(70vh,760px);background:#d9e1d7;overflow:hidden}canvas{display:block;width:100%;height:100%;cursor:crosshair;outline:none}
+    .status{position:absolute;left:20px;top:20px;max-width:min(360px,calc(100% - 40px));padding:12px 15px;border:1px solid #fff9;border-radius:14px;background:#fffaf0e8;box-shadow:0 8px 26px #473c2b19;backdrop-filter:blur(8px);pointer-events:none}
+    .status-top{display:flex;align-items:center;gap:8px;margin-bottom:4px;color:#a27954;font-size:9px;font-weight:800;letter-spacing:.14em;text-transform:uppercase}.status h2{margin:0 0 3px;font:600 17px Georgia,serif}.status p{margin:0;color:#75685c;font-size:12px;line-height:1.45}
+    .help{position:absolute;right:19px;bottom:18px;display:flex;align-items:center;gap:8px;padding:10px 13px;border:1px solid #ffffffc9;border-radius:12px;background:#fffaf0e8;color:#645649;font-size:11px;box-shadow:0 6px 20px #473c2b15;pointer-events:none}
+    .mouse{width:15px;height:21px;border:1.5px solid #95785c;border-radius:9px;position:relative}.mouse:after{content:"";position:absolute;left:5px;top:3px;width:2px;height:5px;border-radius:2px;background:#95785c}
+    footer{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:13px 22px;color:#8a7b6b;font-size:11px}footer strong{color:#665747;font-weight:700}.legend{display:flex;gap:16px;flex-wrap:wrap}.legend span{display:inline-flex;align-items:center;gap:6px}.dot{width:7px;height:7px;border-radius:50%;background:#ce956a}.dot.green{background:#83a67c}.dot.blue{background:#7ea4a3}
+    @media(max-width:680px){body{padding:0}.app{border:0;border-radius:0;min-height:100vh}.stage{height:calc(100vh - 156px);min-height:440px}header{padding:14px 16px}.hint{font-size:0}.hint .live{font-size:initial}footer{align-items:flex-start;flex-direction:column;padding:12px 17px}h1{font-size:20px}.help{right:12px;bottom:12px}}
+    @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto}}
+  </style>
+<style>.prompt-feedback{position:fixed;z-index:20;right:18px;top:18px;max-width:min(440px,calc(100vw - 36px));padding:10px 14px;background:#fffdf9ed;border:1px solid #fff;border-radius:12px;box-shadow:0 8px 28px #56453122;color:#554b40;font:13px/1.45 system-ui,sans-serif}.prompt-feedback summary{font-weight:700;cursor:pointer}.prompt-feedback p{margin:8px 0 0}</style></head>
+<body><details class="prompt-feedback" id="prompt-feedback"><summary>Hinweis zur Erstfassung</summary><p>Der Szenenaufbau brach vor dem Erstellen von Küche und Katze ab: Ein Fenster-Aufruf übergab <code>false</code> als Gruppenargument an <code>box()</code>. Die Funktion erwartet hier eine Three.js-Gruppe und ruft <code>group.add()</code> auf. Weitere Fenster-Aufrufe hatten denselben Fehler. Die Behebung erforderte einen zweiten Prompt.</p></details>
+  <main class="app">
+    <header>
+      <div class="brand"><div class="brand-icon" aria-hidden="true">🐾</div><div><p class="eyebrow">Ein kleiner Küchenbesuch</p><h1>Mimi &amp; die gemütliche Küche</h1></div></div>
+      <div class="hint"><span class="live"></span> Mimi ist unterwegs</div>
+    </header>
+    <section class="stage" aria-label="Interaktive 3D-Küche">
+      <canvas id="scene" tabindex="0" aria-label="Klicke auf eine Stelle im Küchenboden, um Mimi zu dir zu rufen"></canvas>
+      <aside class="status" aria-live="polite"><div class="status-top"><span class="live"></span><span>Mimi, die Tabbystreunerin</span></div><h2 id="mood">Auf Erkundung</h2><p id="detail">Sie schnuppert durch die Küche. Klick auf den Boden, um sie zu dir zu rufen.</p></aside>
+      <div class="help"><span class="mouse" aria-hidden="true"></span><span>Klick auf den Boden — Mimi kommt zu dir</span></div>
+    </section>
+    <footer><div class="legend"><span><i class="dot"></i> herumstöbern</span><span><i class="dot green"></i> spielen &amp; schnuppern</span><span><i class="dot blue"></i> fünf Sekunden Kuschelpause</span></div><strong>Eine kleine Pause für dich</strong></footer>
+  </main>
+  <script src="./three.min.js"></script>
+  <script>
+  (()=>{
+    'use strict';
+    const canvas=document.querySelector('#scene'), mood=document.querySelector('#mood'), detail=document.querySelector('#detail');
+    const scene=new THREE.Scene(); scene.background=new THREE.Color(0xd9e1d7); scene.fog=new THREE.Fog(0xd9e1d7,15,28);
+    const camera=new THREE.PerspectiveCamera(36,1,.1,80); camera.position.set(0,8.7,17.8); camera.lookAt(0,1.8,0);
+    const renderer=new THREE.WebGLRenderer({canvas,antialias:true,alpha:false}); renderer.setPixelRatio(Math.min(devicePixelRatio,2)); renderer.shadowMap.enabled=true; renderer.shadowMap.type=THREE.PCFSoftShadowMap; renderer.outputColorSpace=THREE.SRGBColorSpace; renderer.toneMapping=THREE.ACESFilmicToneMapping; renderer.toneMappingExposure=1.2;
+    scene.add(new THREE.HemisphereLight(0xfff6e9,0x69746c,2.1));
+    const sun=new THREE.DirectionalLight(0xffe6c1,3.2); sun.position.set(-5,9,5); sun.castShadow=true; sun.shadow.mapSize.set(2048,2048); sun.shadow.camera.left=-10;sun.shadow.camera.right=10;sun.shadow.camera.top=9;sun.shadow.camera.bottom=-8;sun.shadow.bias=-.00015;scene.add(sun);
+    const fill=new THREE.DirectionalLight(0xd4e7ef,.8); fill.position.set(5,5,-5);scene.add(fill);
+    const mat=(color,rough=.8,extra={})=>new THREE.MeshStandardMaterial({color,roughness:rough,...extra});
+    const materials={wall:mat(0xe9e1d2),sage:mat(0x9cae9a),floor:mat(0xb3865d),oak:mat(0xb98050),oakLight:mat(0xd4a775),cream:mat(0xf4eee2),tile:mat(0xd7d8cb),dark:mat(0x4a4741),metal:mat(0x9da6a5,.32,{metalness:.68}),glass:mat(0x99bfca,.2,{metalness:.1,transparent:true,opacity:.46}),leaf:mat(0x688568),leaf2:mat(0x91a36c),terracotta:mat(0xb9785c),ceramic:mat(0xf7f1e7,.23),tomato:mat(0xc85645,.38),lemon:mat(0xe1b94c,.5)};
+    const box=(w,h,d,material,x,y,z,group=scene,cast=true,receive=true)=>{const mesh=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),material);mesh.position.set(x,y,z);mesh.castShadow=cast;mesh.receiveShadow=receive;group.add(mesh);return mesh};
+    const sphere=(rx,ry,rz,material,x,y,z,group=scene,seg=24)=>{const mesh=new THREE.Mesh(new THREE.SphereGeometry(1,seg,Math.max(12,seg*.65)),material);mesh.scale.set(rx,ry,rz);mesh.position.set(x,y,z);mesh.castShadow=true;mesh.receiveShadow=true;group.add(mesh);return mesh};
+    const cylinder=(rt,rb,h,material,x,y,z,group=scene,segments=32)=>{const mesh=new THREE.Mesh(new THREE.CylinderGeometry(rt,rb,h,segments),material);mesh.position.set(x,y,z);mesh.castShadow=true;mesh.receiveShadow=true;group.add(mesh);return mesh};
+    const plane=(w,h,material,x,y,z,rx=0,group=scene)=>{const mesh=new THREE.Mesh(new THREE.PlaneGeometry(w,h),material);mesh.position.set(x,y,z);mesh.rotation.x=rx;mesh.receiveShadow=true;group.add(mesh);return mesh};
+    // Warm room shell and a softly varied handmade floor.
+    box(16,.24,11,materials.floor,0,-.12,0);
+    for(let row=0;row<11;row++)for(let col=0;col<10;col++){const m=mat((row+col)%3===0?0xc99b70:(row+col)%3===1?0xb98a61:0xc39168,.92);const plank=box(1.58,.025,.92,m,-7.2+col*1.6,-.005,-4.55+row*.98,scene,false,true);plank.rotation.y=(row%2)*.012;}
+    box(16,7.8,.22,materials.wall,0,3.8,-5.5); box(.22,7.8,11,materials.wall,-8,3.8,0); box(.22,7.8,11,materials.wall,8,3.8,0);
+    box(16,.22,.38,materials.cream,0,3.2,-5.34); box(.22,.2,11,materials.cream,-7.86,3.2,0);box(.22,.2,11,materials.cream,7.86,3.2,0);
+    // Big morning-light window, deep sill and muntins.
+    box(4.5,2.7,.12,materials.dark,-3.3,4.85,-5.34,scene,false,false);box(4.22,2.43,.04,materials.glass,-3.3,4.85,-5.24,scene,false,false);
+    box(.08,2.48,.08,materials.cream,-3.3,4.85,-5.15,scene,false,false);box(4.26,.08,.08,materials.cream,-3.3,4.85,-5.15,scene,false,false);box(.055,2.42,.09,materials.cream,-4.35,4.85,-5.14,scene,false,false);box(.055,2.42,.09,materials.cream,-2.25,4.85,-5.14,scene,false,false);box(4.3,.055,.09,materials.cream,-3.3,4.85,-5.14,scene,false,false);
+    box(4.8,.16,.62,materials.oakLight,-3.3,3.47,-5.08);
+    for(let i=0;i<12;i++){const cloud=sphere(.32,.11,.015,mat(i%2?0xf8f2e7:0xffffff),-5.3+(i%4)*1.25,4.5+Math.floor(i/4)*.36,-5.18,scene,16);cloud.castShadow=false;}
+    // Counter run and oak countertop.
+    box(7.0,1.05,1.25,materials.sage,-.8,.62,-4.4);box(7.18,.16,1.48,materials.oakLight,-.8,1.23,-4.35);box(7.05,.09,1.5,materials.oak,-.8,1.14,-4.35);
+    for(let i=0;i<4;i++){const x=-3.2+i*1.6;box(1.52,.72,.045,materials.cream,x,.62,-3.755);box(.045,.65,.05,materials.oak,x,.62,-3.71);const knob=sphere(.045,.045,.045,materials.metal,x,.72,-3.66,scene,12);}
+    // Cabinet upper shelves and small pottery.
+    box(5.3,1.55,.52,materials.cream,-.8,2.55,-5.02);box(5.42,.07,.61,materials.oakLight,-.8,1.77,-4.91);box(5.42,.07,.61,materials.oakLight,-.8,3.32,-4.91);box(.07,1.58,.61,materials.oakLight,-3.51,2.55,-4.91);box(.07,1.58,.61,materials.oakLight,1.91,2.55,-4.91);box(.045,1.48,.06,materials.oakLight,-.8,2.55,-4.61);
+    for(const [x,c] of [[-2.95,0xb57555],[-2.15,0xeee2cb],[-1.28,0x78918c],[.15,0xc59b63],[1.14,0x9b8067]]){cylinder(.19,.21,.56,mat(c,.6),x,2.24,-4.65);cylinder(.1,.12,.08,materials.oakLight,x,2.56,-4.65);}
+    // Sink, brass faucet, draining board.
+    box(1.7,.035,.83,materials.metal,-2.55,1.34,-4.35);box(1.12,.08,.62,materials.dark,-2.55,1.37,-4.35);box(1.02,.04,.54,mat(0x7d8988,.3),-2.55,1.42,-4.35);
+    const tap=cylinder(.055,.055,.47,materials.metal,-2.55,1.64,-4.03);const spout=cylinder(.045,.045,.45,materials.metal,-2.34,1.86,-4.03);spout.rotation.z=Math.PI/2; sphere(.07,.07,.07,materials.metal,-2.55,1.9,-4.03,scene,16);
+    // Stove and oven, brass knobs, four burners, kettle.
+    box(1.55,.07,1.16,materials.cream,1.8,1.36,-4.33);box(1.38,.035,.98,materials.dark,1.8,1.42,-4.33);
+    for(const [x,z] of [[1.45,-4.62],[2.12,-4.62],[1.45,-4.02],[2.12,-4.02]]){const b=new THREE.Mesh(new THREE.TorusGeometry(.22,.035,10,36),materials.metal);b.rotation.x=Math.PI/2;b.position.set(x,1.46,z);scene.add(b);cylinder(.04,.04,.03,materials.dark,x,1.46,z,scene,16);}
+    box(1.25,.78,.62,materials.dark,1.8,.62,-3.73);box(1.03,.47,.06,materials.glass,1.8,.65,-3.395);box(1.33,.06,.12,materials.metal,1.8,1.05,-3.39);
+    for(let i=0;i<4;i++)sphere(.045,.045,.045,materials.metal,1.36+i*.29,1.14,-3.38,scene,12);
+    const kettle=cylinder(.28,.34,.38,materials.cream,2.95,1.62,-4.35);sphere(.09,.09,.09,materials.metal,2.95,1.84,-4.35);const handle=cylinder(.035,.035,.32,materials.dark,3.25,1.66,-4.35);handle.rotation.z=Math.PI/2;
+    // Tall refrigerator at the right.
+    box(1.45,3.45,1.22,materials.cream,6.45,1.72,-4.72);box(1.49,.12,1.26,materials.oakLight,6.45,3.42,-4.72);box(1.3,2.22,.045,mat(0xe5e8e4,.34,{metalness:.2}),6.45,2.22,-4.08);box(1.3,1.03,.045,mat(0xe5e8e4,.34,{metalness:.2}),6.45,.74,-4.08);box(.045,.63,.055,materials.metal,5.97,2.19,-4.04);box(.045,.48,.055,materials.metal,5.97,.79,-4.04);
+    // Kitchen table and chairs, foreground.
+    box(3.55,.18,2.15,materials.oakLight,-.1,1.82,1.08);box(3.62,.09,2.21,materials.oak,-.1,1.71,1.08);
+    for(const [x,z] of [[-1.55,.2],[1.35,.2],[-1.55,1.95],[1.35,1.95]])box(.14,1.68,.14,materials.oak,x,.82,z);
+    for(const x of [-1.25,1.15]){box(.12,1.06,.12,materials.oak,x,.54,-.48);box(1.1,.12,.7,materials.oakLight,x,1.12,-.75);box(1.1,.68,.12,materials.oak,x,1.52,-1.03);}
+    // Fruit bowl, apple and lemons.
+    const bowl=cylinder(.53,.36,.19,materials.ceramic,-.55,1.98,1.08,scene,40);cylinder(.46,.45,.035,mat(0xe5d6c3),-.55,2.09,1.08,scene,40);
+    sphere(.2,.2,.2,materials.tomato,-.72,2.31,1.0);sphere(.19,.19,.19,materials.lemon,-.39,2.28,1.1);sphere(.17,.18,.17,materials.lemon,-.55,2.3,1.27);
+    // Potted herb near the sunny sill.
+    cylinder(.25,.32,.42,materials.terracotta,-5.05,3.75,-4.97);cylinder(.285,.28,.08,mat(0xd58c69),-5.05,3.94,-4.97);
+    for(let i=0;i<9;i++){const leaf=sphere(.1,.35,.08,i%2?materials.leaf:materials.leaf2,-5.05+Math.sin(i*2.7)*.21,4.21+(i%3)*.035,-4.97+Math.cos(i*2.7)*.15,scene,16);leaf.rotation.z=Math.sin(i*2.7)*.42;leaf.rotation.x=Math.cos(i*2.7)*.24;}
+    // Round woven rug under the table; cat-friendly cushion at the wall.
+    const rugMat=mat(0xc8a886);const rug=new THREE.Mesh(new THREE.CircleGeometry(2.35,64),rugMat);rug.rotation.x=-Math.PI/2;rug.position.set(-.05,.025,.88);rug.receiveShadow=true;scene.add(rug);
+    for(let i=0;i<3;i++){const ring=new THREE.Mesh(new THREE.TorusGeometry(1.68+i*.19,.018,8,80),mat(i%2?0xe4cdb0:0xb89571));ring.rotation.x=Math.PI/2;ring.position.set(-.05,.04,.88);scene.add(ring);}
+    box(1.7,.22,1.05,materials.oakLight,4.82,.18,.4);const pillow=sphere(.77,.27,.48,mat(0x9aafa0,.92),4.82,.4,.4);pillow.rotation.y=.12;
+    // Cute plump ginger tabby, modeled from soft overlapping forms.
+    const cat=new THREE.Group();scene.add(cat);cat.position.set(-.8,0,2.5);
+    const fur=mat(0xd79555,.93), furLight=mat(0xf3d6a8,.95), stripe=mat(0x9a5935,.9), pink=mat(0xce897d,.65), eye=mat(0x657e57,.25), pupil=mat(0x25231f,.2), white=mat(0xfff9eb,.35), nose=mat(0xb96868,.5);
+    const body=sphere(.72,.49,.43,fur,0,.68,0,cat,36);body.rotation.z=-.08;
+    sphere(.48,.4,.42,furLight,-.55,.65,.03,cat,32);
+    const head=new THREE.Group();head.position.set(-.65,1.13,.01);cat.add(head);sphere(.48,.45,.43,fur,0,0,0,head,36);
+    // Tapered pointed ears, pink inner ears, and tiny cheek fluff.
+    function ear(sign){const shape=new THREE.ConeGeometry(.23,.48,4);const e=new THREE.Mesh(shape,fur);e.position.set(sign*.29,.37,-.015);e.rotation.z=sign*-.18;e.castShadow=true;head.add(e);const inner=new THREE.Mesh(new THREE.ConeGeometry(.115,.29,4),pink);inner.position.set(sign*.29,.39,.09);inner.rotation.z=sign*-.18;head.add(inner)}ear(-1);ear(1);
+    sphere(.32,.23,.27,furLight,-.01,-.16,.27,head,28);sphere(.18,.15,.19,white,-.17,-.13,.435,head);sphere(.18,.15,.19,white,.17,-.13,.435,head);
+    for(const x of [-.18,.18]){sphere(.105,.13,.06,eye,x,.06,.396,head,24);sphere(.035,.105,.025,pupil,x,.055,.45,head,20);sphere(.026,.034,.018,white,x-.028,.103,.474,head,12);}
+    const noseMesh=new THREE.Mesh(new THREE.BufferGeometry(),nose); // replaced below with a small soft triangle
+    const noseGeo=new THREE.BufferGeometry();noseGeo.setAttribute('position',new THREE.Float32BufferAttribute([-.085,0,0,.085,0,0,0,-.075,.025],3));noseGeo.setIndex([0,2,1]);noseGeo.computeVertexNormals();const noseObj=new THREE.Mesh(noseGeo,nose);noseObj.position.set(0,-.07,.49);head.add(noseObj);
+    const mouthMat=mat(0x76544a,.8);const mouthL=box(.016,.11,.015,mouthMat,-.04,-.17,.49,head,false,false);mouthL.rotation.z=-.42;const mouthR=box(.016,.11,.015,mouthMat,.04,-.17,.49,head,false,false);mouthR.rotation.z=.42;
+    for(const x of [-.33,.33])for(let i=0;i<3;i++){const whisk=sphere(.012,.012,.27,white,x+(x<0?-.08:.08),-.12-i*.045,.48,head,8);whisk.rotation.y=x<0?-.32:.32;whisk.rotation.z=(i-1)*.12;}
+    const legs=[];for(const x of [-.43,.42])for(const z of [-.27,.28]){const leg=new THREE.Group();leg.position.set(x,.44,z);cat.add(leg);sphere(.16,.29,.15,fur,0,-.12,0,leg,20);sphere(.17,.11,.17,furLight,0,-.32,.015,leg,20);legs.push(leg)}
+    const tail=new THREE.Group();tail.position.set(.56,.78,0);cat.add(tail);for(let i=0;i<7;i++){const seg=sphere(.12-i*.007,.13-i*.009,.13-i*.009,i%2===0?fur:stripe,.08+i*.108,0,0,tail,16);seg.rotation.z=-i*.16;}const tailTip=sphere(.075,.08,.08,stripe,.83,-.45,0,tail,16);
+    // Tabby forehead and back stripes, thin raised arcs.
+    for(let i=0;i<3;i++){const s=box(.055,.27,.03,stripe,-.16+i*.16,.33,.365,head,false,false);s.rotation.z=(i-1)*.18;}
+    for(let i=0;i<4;i++){const stripeMesh=box(.075,.53,.035,stripe,-.16+i*.2,.87,-.035,cat,false,false);stripeMesh.rotation.z=.16;}
+    // Grounding oval and an unobtrusive destination marker for the caller.
+    const shadow=new THREE.Mesh(new THREE.CircleGeometry(.73,40),new THREE.MeshBasicMaterial({color:0x544235,transparent:true,opacity:.13,depthWrite:false}));shadow.rotation.x=-Math.PI/2;shadow.position.y=.045;cat.add(shadow);
+    const marker=new THREE.Group();scene.add(marker);const ring=new THREE.Mesh(new THREE.TorusGeometry(.31,.035,8,40),mat(0x82a6a4,.45,{emissive:0x244643,emissiveIntensity:.3}));ring.rotation.x=Math.PI/2;ring.position.y=.065;marker.add(ring);const pin=sphere(.07,.07,.07,mat(0x729b99,.4,{emissive:0x244643,emissiveIntensity:.22}),0,.13,0,marker,14);marker.visible=false;
+    const raycaster=new THREE.Raycaster(),pointer=new THREE.Vector2(),floorPlane=new THREE.Plane(new THREE.Vector3(0,1,0),0),hit=new THREE.Vector3();
+    const roam=[new THREE.Vector3(-3.4,0,2.8),new THREE.Vector3(3.8,0,2.8),new THREE.Vector3(-4.1,0,.8),new THREE.Vector3(4.3,0,-1.4),new THREE.Vector3(3.4,0,2.5)];let target=null,state='roam',stateUntil=0,nextRoam=performance.now()+2400,objectIndex=0,clickTarget=null,last=performance.now();
+    const objects=[{p:new THREE.Vector3(-.55,0,1.08),name:'die Obstschale',text:'Mimi prüft, ob die Äpfel schon reif sind.'},{p:new THREE.Vector3(4.82,0,.4),name:'ihr weiches Kissen',text:'Mimi macht es sich auf ihrem Lieblingskissen gemütlich.'},{p:new THREE.Vector3(-5.05,0,-3.9),name:'das duftende Kräutertöpfchen',text:'Mimi schnuppert vorsichtig am frischen Küchenkraut.'},{p:new THREE.Vector3(3.2,0,-2.9),name:'den Herd',text:'Mimi schaut neugierig nach, was auf dem Herd steht.'}];
+    function say(title,desc){mood.textContent=title;detail.textContent=desc;}
+    function chooseRoam(){const p=roam[Math.floor(Math.random()*roam.length)];target=p.clone();state='roam';say('Auf Erkundung','Mimi spaziert leise durch die Küche und sucht nach etwas Spannendem.');}
+    canvas.addEventListener('pointerdown',e=>{const rect=canvas.getBoundingClientRect();pointer.x=(e.clientX-rect.left)/rect.width*2-1;pointer.y=-((e.clientY-rect.top)/rect.height)*2+1;raycaster.setFromCamera(pointer,camera);if(raycaster.ray.intersectPlane(floorPlane,hit)){hit.x=THREE.MathUtils.clamp(hit.x,-6.7,6.7);hit.z=THREE.MathUtils.clamp(hit.z,-3.15,4.5);clickTarget=hit.clone();marker.position.set(hit.x,0,hit.z);marker.visible=true;target=new THREE.Vector3(hit.x,0,hit.z);state='call';say('Mimi kommt zu dir','Sie hat dich gehört und trottet zu deinem Platz. Danach bleibt sie fünf Sekunden bei dir.');}});
+    function resize(){const r=canvas.getBoundingClientRect();if(!r.width||!r.height)return;renderer.setSize(r.width,r.height,false);camera.aspect=r.width/r.height;camera.updateProjectionMatrix();}new ResizeObserver(resize).observe(canvas);resize();
+    function update(now){const dt=Math.min(.05,(now-last)/1000);last=now;const t=now*.001;
+      if(state==='roam'&&now>nextRoam&&Math.random()<.018){const obj=objects[objectIndex++%objects.length];target=obj.p.clone();state='inspect';stateUntil=now+3400;say('Kleine Küchenpause',obj.text);}
+      if(state==='roam'&&(!target||cat.position.distanceTo(target)<.3)&&now>nextRoam){chooseRoam();nextRoam=now+5000+Math.random()*3500;}
+      if(state==='inspect'&&now>=stateUntil){state='roam';target=null;nextRoam=now+400;}
+      if(state==='call'&&cat.position.distanceTo(target)<.52){state='stay';stateUntil=now+5000;say('Kuschelpause · 5 Sekunden','Mimi ist bei dir. Gleich geht sie wieder auf Entdeckungstour.');}
+      if(state==='stay'&&now>=stateUntil){state='roam';target=null;marker.visible=false;nextRoam=now+800;say('Wieder auf Erkundung','Mimi hat die Kuschelpause genossen. Mal sehen, was es in der Küche noch gibt.');}
+      if(target&&(state==='roam'||state==='inspect'||state==='call')){const dx=target.x-cat.position.x,dz=target.z-cat.position.z,dist=Math.hypot(dx,dz);if(dist>.12){const speed=state==='call'?1.65:1.05;cat.position.x+=dx/dist*speed*dt;cat.position.z+=dz/dist*speed*dt;const desired=Math.atan2(dx,dz);let delta=((desired-cat.rotation.y+Math.PI*3)%(Math.PI*2))-Math.PI;cat.rotation.y+=delta*Math.min(1,dt*7);const gait=Math.sin(now*.012*(state==='call'?1.45:1));legs[0].rotation.x=gait*.54;legs[3].rotation.x=gait*.54;legs[1].rotation.x=-gait*.54;legs[2].rotation.x=-gait*.54;cat.position.y=Math.abs(Math.sin(now*.012))*0.035;}else{legs.forEach(l=>l.rotation.x*=.8);}}
+      else {legs.forEach(l=>l.rotation.x*=.82);cat.position.y=Math.sin(t*2.4)*.018;if(state==='stay')cat.rotation.y+=Math.sin(t*1.4)*dt*.08;}
+      tail.rotation.z=Math.sin(t*2.1)*.28;tail.rotation.x=Math.sin(t*1.3)*.12;head.rotation.z=Math.sin(t*1.1)*.018;
+      marker.children[0].rotation.z=t*.75;marker.scale.setScalar(1+Math.sin(t*3)*.055);
+      // Slow, intimate camera drift toward the cat while keeping the whole kitchen visible.
+      camera.position.x+=(cat.position.x*.055-camera.position.x)*dt*.45;camera.lookAt(cat.position.x*.055,1.75,0);
+    }
+    function render(now){requestAnimationFrame(render);update(now);renderer.render(scene,camera)}requestAnimationFrame(render);
+  })();
+  </script>
+</body>
+</html>

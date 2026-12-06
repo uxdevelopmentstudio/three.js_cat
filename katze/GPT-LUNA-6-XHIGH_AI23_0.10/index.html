@@ -1,0 +1,423 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+  <meta name="theme-color" content="#e8e1d4">
+  <title>Miez in der Küche</title>
+  <style>
+    :root { color-scheme: light; font-family: "Segoe UI", Inter, system-ui, sans-serif; }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #d6d0c4; }
+    body { color: #33322e; }
+    #scene { position: fixed; inset: 0; }
+    #scene canvas { display: block; width: 100%; height: 100%; outline: none; }
+    .topbar { position: fixed; z-index: 2; top: 24px; left: 28px; display: flex; align-items: center; gap: 12px; pointer-events: none; }
+    .brand { display: flex; align-items: center; gap: 10px; padding: 10px 15px 10px 11px; border: 1px solid rgba(82,73,61,.12); border-radius: 999px; background: rgba(250,248,241,.88); box-shadow: 0 8px 26px rgba(58,45,31,.08); backdrop-filter: blur(12px); }
+    .brand-mark { display: grid; width: 34px; height: 34px; place-items: center; border-radius: 50%; background: #da8c56; color: white; font-size: 19px; }
+    .brand-copy { line-height: 1.15; }
+    .brand-copy strong { display: block; font-size: 13px; letter-spacing: .02em; }
+    .brand-copy span { display: block; margin-top: 3px; color: #81796d; font-size: 10px; letter-spacing: .08em; text-transform: uppercase; }
+    .status { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border: 1px solid rgba(82,73,61,.1); border-radius: 999px; background: rgba(250,248,241,.78); box-shadow: 0 8px 26px rgba(58,45,31,.06); color: #5d5a50; font-size: 12px; backdrop-filter: blur(12px); }
+    .dot { width: 7px; height: 7px; border-radius: 50%; background: #80a879; box-shadow: 0 0 0 3px rgba(128,168,121,.15); }
+    .instruction { position: fixed; z-index: 2; bottom: 24px; left: 28px; max-width: min(390px, calc(100vw - 56px)); padding: 13px 16px; border: 1px solid rgba(82,73,61,.1); border-radius: 15px; background: rgba(250,248,241,.87); box-shadow: 0 8px 26px rgba(58,45,31,.08); color: #6d675c; font-size: 12px; line-height: 1.5; backdrop-filter: blur(12px); pointer-events: none; }
+    .instruction strong { color: #48463f; font-weight: 650; }
+    .footer { position: fixed; z-index: 2; right: 24px; bottom: 25px; padding: 8px 11px; border-radius: 999px; background: rgba(250,248,241,.65); color: #7e786e; font-size: 10px; letter-spacing: .09em; text-transform: uppercase; pointer-events: none; }
+    #error { display: none; position: fixed; z-index: 5; inset: 20px; place-items: center; padding: 30px; border-radius: 20px; background: #f7f2e8; color: #54493b; text-align: center; line-height: 1.6; }
+    @media (max-width: 650px) {
+      .topbar { top: 14px; left: 14px; flex-wrap: wrap; gap: 7px; }
+      .brand { padding: 8px 12px 8px 8px; }
+      .brand-mark { width: 30px; height: 30px; }
+      .status { padding: 9px 11px; }
+      .instruction { bottom: 14px; left: 14px; max-width: calc(100vw - 28px); }
+      .footer { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <div id="scene" aria-label="Interaktive 3D-Küche mit Katze"></div>
+  <div class="topbar">
+    <div class="brand"><div class="brand-mark">♧</div><div class="brand-copy"><strong>Miez in der Küche</strong><span>Ein kleiner Besuch</span></div></div>
+    <div class="status"><i class="dot"></i><span id="statusText">Miez erkundet die Küche</span></div>
+  </div>
+  <div class="instruction"><strong>Klick irgendwo auf den Boden</strong> und Nala kommt zu dir. Sie bleibt einen kleinen Moment und geht danach wieder auf Entdeckungstour.</div>
+  <div class="footer">Ein sonniger Nachmittag · zuhause</div>
+  <div id="error"></div>
+
+  <script src="../../vendor/three.min.js"></script>
+  <script>
+  (function () {
+    var errorBox = document.getElementById('error');
+    if (!window.THREE) {
+      errorBox.style.display = 'grid';
+      errorBox.innerHTML = '<div><strong>Die 3D-Bibliothek konnte nicht geladen werden.</strong><br>Bitte öffne diese Datei mit einer Internetverbindung, damit Three.js aus dem CDN geladen werden kann.</div>';
+      return;
+    }
+
+    var THREE = window.THREE;
+    var host = document.getElementById('scene');
+    var statusText = document.getElementById('statusText');
+    var scene = new THREE.Scene();
+    scene.background = new THREE.Color(0xd8d2c7);
+    scene.fog = new THREE.Fog(0xd8d2c7, 15, 27);
+
+    var camera = new THREE.PerspectiveCamera(38, window.innerWidth / window.innerHeight, 0.1, 100);
+    camera.position.set(9.2, 7.3, 10.4);
+    camera.lookAt(0, 1.25, -0.15);
+
+    var renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.outputEncoding = THREE.sRGBEncoding;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.05;
+    renderer.domElement.setAttribute('aria-label', 'Küche: auf den Boden klicken, um Nala herbeizurufen');
+    host.appendChild(renderer.domElement);
+
+    var hemi = new THREE.HemisphereLight(0xfff5e5, 0x786c5b, 1.15);
+    scene.add(hemi);
+    var sun = new THREE.DirectionalLight(0xffe6c6, 2.15);
+    sun.position.set(-4.5, 8.5, 5.5);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048);
+    sun.shadow.camera.left = -9; sun.shadow.camera.right = 9;
+    sun.shadow.camera.top = 9; sun.shadow.camera.bottom = -8;
+    sun.shadow.normalBias = 0.025;
+    scene.add(sun);
+    var fill = new THREE.PointLight(0xffdcae, 0.55, 16);
+    fill.position.set(2.4, 4.0, 1.5);
+    scene.add(fill);
+
+    function mat(color, roughness, metalness) {
+      return new THREE.MeshStandardMaterial({ color: color, roughness: roughness === undefined ? 0.8 : roughness, metalness: metalness || 0 });
+    }
+    var cream = mat(0xe9e0d0), wallMat = mat(0xe6ddce), trimMat = mat(0xc8bba7);
+    var wood = mat(0x9b6244, 0.48), woodLight = mat(0xb77b52, 0.5), cabinet = mat(0x6e8178, 0.55);
+    var cabinetEdge = mat(0x536d65, 0.58), counterMat = mat(0xd5c3a9, 0.36);
+    var dark = mat(0x343b3b, 0.32, 0.12), metal = mat(0x9ba5a4, 0.22, 0.76);
+    var brass = mat(0xb4894e, 0.3, 0.68), ceramic = mat(0xf6f0e2, 0.27);
+
+    function box(parent, name, x, y, z, sx, sy, sz, material, cast, receive) {
+      var mesh = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), material);
+      mesh.name = name || '';
+      mesh.position.set(x, y, z);
+      mesh.castShadow = cast !== false;
+      mesh.receiveShadow = receive !== false;
+      parent.add(mesh);
+      return mesh;
+    }
+    function sphere(parent, x, y, z, sx, sy, sz, material, seg) {
+      var mesh = new THREE.Mesh(new THREE.SphereGeometry(1, seg || 24, Math.max(12, Math.floor((seg || 24) * .65))), material);
+      mesh.position.set(x, y, z); mesh.scale.set(sx, sy, sz); mesh.castShadow = true; mesh.receiveShadow = true; parent.add(mesh); return mesh;
+    }
+    function cylinder(parent, x, y, z, rTop, rBottom, height, material, segments) {
+      var mesh = new THREE.Mesh(new THREE.CylinderGeometry(rTop, rBottom, height, segments || 24), material);
+      mesh.position.set(x, y, z); mesh.castShadow = true; mesh.receiveShadow = true; parent.add(mesh); return mesh;
+    }
+    function curveTube(parent, points, radius, material, segments) {
+      var curve = new THREE.CatmullRomCurve3(points.map(function (p) { return new THREE.Vector3(p[0], p[1], p[2]); }));
+      var mesh = new THREE.Mesh(new THREE.TubeGeometry(curve, segments || 32, radius, 8, false), material);
+      mesh.castShadow = true; mesh.receiveShadow = true; parent.add(mesh); return mesh;
+    }
+    function makeTileTexture() {
+      var c = document.createElement('canvas'); c.width = 512; c.height = 512;
+      var g = c.getContext('2d'); g.fillStyle = '#d7cdbd'; g.fillRect(0, 0, 512, 512);
+      for (var y = 0; y < 512; y += 128) for (var x = 0; x < 512; x += 128) {
+        g.fillStyle = ((x + y) / 128) % 2 ? '#e5ddcf' : '#e9e2d6'; g.fillRect(x + 2, y + 2, 124, 124);
+        g.fillStyle = 'rgba(136,116,91,.08)'; g.fillRect(x + 7, y + 7, 114, 1);
+      }
+      for (var i = 0; i < 1800; i++) { var v = Math.random() * 18; g.fillStyle = 'rgba(95,78,59,' + (Math.random() * .055) + ')'; g.fillRect(Math.random() * 512, Math.random() * 512, 1 + v * .12, 1); }
+      var t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(3.2, 2.5); t.anisotropy = renderer.capabilities.getMaxAnisotropy(); t.encoding = THREE.sRGBEncoding; return t;
+    }
+    var floorMaterial = new THREE.MeshStandardMaterial({ map: makeTileTexture(), roughness: 0.74, metalness: 0.02 });
+    var floor = new THREE.Mesh(new THREE.PlaneGeometry(12, 9), floorMaterial);
+    floor.rotation.x = -Math.PI / 2; floor.position.set(0, 0, 0); floor.receiveShadow = true; floor.name = 'Küchenboden'; scene.add(floor);
+
+    // Heller Raum mit Sockelleisten und einer halbhohen Holzvertäfelung.
+    box(scene, 'Rückwand', 0, 2.65, -4.55, 12, 5.3, .18, wallMat, false, true);
+    box(scene, 'Seitenwand', -6.0, 2.65, 0, .18, 5.3, 9.2, wallMat, false, true);
+    box(scene, 'Sockelleiste hinten', 0, .13, -4.43, 12, .26, .07, trimMat, false, true);
+    box(scene, 'Sockelleiste links', -5.88, .13, 0, .07, .26, 9.0, trimMat, false, true);
+    for (var pan = -5.3; pan <= 5.3; pan += .42) box(scene, 'Wandpaneel', pan, .62, -4.445, .018, .78, .025, trimMat, false, false);
+    box(scene, 'Paneelabschluss', 0, 1.04, -4.43, 11.8, .055, .05, woodLight, false, false);
+
+    // Fenster und schlichte Leinenvorhänge.
+    box(scene, 'Fensterrahmen', -1.65, 2.76, -4.40, 2.72, 1.95, .15, woodLight);
+    var sky = new THREE.MeshStandardMaterial({ color: 0xb9d7dc, roughness: .2, metalness: .05, emissive: 0x274048, emissiveIntensity: .12 });
+    box(scene, 'Fensterscheibe', -1.65, 2.78, -4.305, 2.48, 1.7, .025, sky, false, false);
+    box(scene, 'Fensterkreuz senkrecht', -1.65, 2.78, -4.27, .075, 1.78, .06, ceramic);
+    box(scene, 'Fensterkreuz waagerecht', -1.65, 2.78, -4.26, 2.52, .065, .06, ceramic);
+    box(scene, 'Fensterbank', -1.65, 1.77, -4.12, 3.02, .10, .42, woodLight);
+    var curtain = mat(0xc2a98d, .95);
+    for (var cx = -3.18; cx <= -2.65; cx += .14) box(scene, 'Vorhang links', cx, 2.75, -4.18, .16, 2.0, .09, curtain);
+    for (var cx2 = -.66; cx2 <= -.12; cx2 += .14) box(scene, 'Vorhang rechts', cx2, 2.75, -4.18, .16, 2.0, .09, curtain);
+    curveTube(scene, [[-3.35,3.78,-4.12],[-2.4,3.84,-4.12],[-1.65,3.8,-4.12],[-.9,3.84,-4.12],[.02,3.78,-4.12]], .025, brass, 40);
+
+    // Unterschränke, Arbeitsplatte und Oberschränke.
+    for (var iCab = 0; iCab < 8; iCab++) {
+      var cxCab = -4.45 + iCab * 1.15;
+      box(scene, 'Unterschrank', cxCab, .48, -3.82, 1.08, .86, .86, cabinet);
+      box(scene, 'Schrankfront', cxCab, .49, -3.365, .91, .66, .045, cabinet);
+      box(scene, 'Kassettenfeld', cxCab, .49, -3.331, .72, .46, .025, cabinetEdge);
+      box(scene, 'Kassettenfüllung', cxCab, .49, -3.313, .66, .40, .025, cabinet);
+      cylinder(scene, cxCab + .35, .50, -3.27, .026, .026, .055, brass, 12).rotation.x = Math.PI / 2;
+    }
+    box(scene, 'Arbeitsplatte', 0, .99, -3.78, 9.55, .16, 1.02, counterMat);
+    box(scene, 'Plattenkante', 0, .94, -3.245, 9.55, .10, .055, woodLight);
+    for (var iUp = 0; iUp < 7; iUp++) {
+      var ux = -4.35 + iUp * 1.34;
+      if (ux > -3.15 && ux < -.05) continue;
+      box(scene, 'Oberschrank', ux, 2.83, -4.04, 1.22, 1.18, .58, cabinet);
+      box(scene, 'Oberschrankfront', ux, 2.83, -3.725, 1.04, 1.0, .05, cabinetEdge);
+      box(scene, 'Oberschrankfüllung', ux, 2.83, -3.692, .91, .86, .03, cabinet);
+      cylinder(scene, ux + .42, 2.80, -3.65, .025, .025, .05, brass, 12).rotation.x = Math.PI / 2;
+    }
+
+    // Kühlschrank mit Griff, Magneten und Notiz.
+    var fridge = mat(0xd9dedb, .28, .18);
+    box(scene, 'Kühlschrank', -5.12, 1.47, -3.72, 1.25, 2.84, 1.12, fridge);
+    box(scene, 'Kühlschranktür', -5.12, 1.60, -3.12, 1.15, 2.48, .065, mat(0xe5e8e5, .25, .16));
+    box(scene, 'Gefrierfach', -5.12, .38, -3.07, 1.13, .46, .07, mat(0xd3d9d6, .3, .16));
+    cylinder(scene, -4.67, 1.65, -3.00, .025, .025, .69, metal, 12).rotation.z = Math.PI / 2;
+    box(scene, 'Kühlschrankmagnet', -5.45, 2.16, -3.00, .12, .16, .055, mat(0xd68368, .35));
+    box(scene, 'Kühlschrankzettel', -5.12, 1.91, -3.0, .31, .37, .015, mat(0xf3e7c7, .9), false, false);
+
+    // Spüle und hoher Messinghahn.
+    box(scene, 'Spülbeckenrand', .10, 1.085, -3.77, 1.28, .07, .75, metal);
+    box(scene, 'Spülbecken', .10, 1.13, -3.77, 1.10, .055, .58, dark);
+    box(scene, 'Beckenboden', .10, 1.16, -3.77, .87, .025, .40, metal);
+    curveTube(scene, [[.1,1.18,-3.45],[.1,1.45,-3.45],[.1,1.72,-3.60],[.1,1.72,-3.83],[.1,1.48,-3.83]], .035, brass, 28);
+    cylinder(scene, .1, 1.50, -3.82, .026, .026, .20, brass, 16).rotation.x = Math.PI / 2;
+
+    // Herd, vier gusseiserne Platten, Topf und Dunstabzug.
+    var hob = box(scene, 'Herdfläche', 4.05, 1.091, -3.76, 1.55, .055, .82, dark);
+    for (var hz = -4.0; hz <= -3.54; hz += .46) for (var hx = 3.62; hx <= 4.48; hx += .86) {
+      var ring = new THREE.Mesh(new THREE.TorusGeometry(.20, .018, 8, 32), mat(0x8b908b, .48));
+      ring.rotation.x = Math.PI / 2; ring.position.set(hx, 1.13, hz); scene.add(ring);
+    }
+    cylinder(scene, 4.07, 1.34, -3.77, .27, .31, .42, metal, 32);
+    var potLid = new THREE.Mesh(new THREE.SphereGeometry(.28, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2), metal);
+    potLid.position.set(4.07, 1.56, -3.77); potLid.castShadow = true; scene.add(potLid);
+    for (var sidePot = -1; sidePot <= 1; sidePot += 2) box(scene, 'Topfgriff', 4.07 + sidePot * .37, 1.34, -3.77, .20, .07, .12, dark);
+    box(scene, 'Dunstabzug', 4.05, 2.16, -4.10, 1.76, .12, .72, metal);
+    box(scene, 'Dunstabzugschacht', 4.05, 2.70, -4.25, .72, 1.0, .35, metal);
+
+    // Dinge auf der Arbeitsplatte: Brett, Obst, Kräuter und Keramik.
+    box(scene, 'Schneidebrett', 2.38, 1.105, -3.52, .94, .055, .48, woodLight);
+    sphere(scene, 2.18, 1.28, -3.53, .16, .15, .16, mat(0xb95742, .32));
+    sphere(scene, 2.48, 1.27, -3.52, .15, .14, .15, mat(0xe1b75c, .35));
+    sphere(scene, 2.75, 1.28, -3.53, .15, .15, .15, mat(0x799060, .35));
+    var mug = cylinder(scene, -3.72, 1.22, -3.63, .15, .13, .25, ceramic, 24);
+    var mugHandle = new THREE.Mesh(new THREE.TorusGeometry(.10, .025, 8, 24), ceramic);
+    mugHandle.position.set(-3.53, 1.23, -3.63); scene.add(mugHandle);
+    cylinder(scene, -2.75, 1.18, -3.75, .21, .24, .20, mat(0xf2eee3, .25), 32);
+    for (var herb = 0; herb < 5; herb++) {
+      var stem = curveTube(scene, [[-2.75,1.27,-3.75],[-2.8 + herb * .025,1.48,-3.75 + (herb - 2) * .035],[-2.85 + herb * .045,1.72,-3.75 + (herb - 2) * .07]], .012, mat(0x63805b), 12);
+      sphere(scene, -2.85 + herb * .045, 1.65, -3.75 + (herb - 2) * .07, .045,.09,.025, mat(0x6e8d5d));
+    }
+
+    // Küchentisch mit Stühlen an der rechten Seite.
+    box(scene, 'Tischplatte', 3.65, .91, .18, 2.25, .16, 1.65, wood);
+    for (var legX = 2.78; legX <= 4.52; legX += 1.74) for (var legZ = -.42; legZ <= .78; legZ += 1.2) box(scene, 'Tischbein', legX, .43, legZ, .13, .86, .13, wood);
+    function makeChair(x, z, rot) {
+      var g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = rot || 0; scene.add(g);
+      box(g, 'Stuhlsitz', 0, .49, 0, .78, .12, .72, woodLight);
+      box(g, 'Stuhllehne', 0, .98, -.31, .78, .86, .11, wood);
+      for (var sx = -.29; sx <= .3; sx += .58) for (var sz = -.25; sz <= .26; sz += .5) box(g, 'Stuhlbein', sx, .24, sz, .075, .48, .075, wood);
+      for (var sl = -.24; sl <= .24; sl += .16) box(g, 'Lehnensprosse', sl, .98, -.245, .055, .72, .07, woodLight);
+    }
+    makeChair(2.42, 1.47, 0.1); makeChair(4.85, 1.24, -0.16); makeChair(3.75, -1.0, Math.PI);
+
+    // Läufer, Korb und ein paar Pflanzen sorgen für wohnliche Details.
+    var rugMat = new THREE.MeshStandardMaterial({ color: 0x9c7562, roughness: .98, side: THREE.DoubleSide });
+    var rug = new THREE.Mesh(new THREE.PlaneGeometry(2.35, 1.24), rugMat); rug.rotation.x = -Math.PI / 2; rug.position.set(-2.2, .014, -.3); rug.receiveShadow = true; scene.add(rug);
+    for (var rw = -1; rw <= 1; rw++) box(scene, 'Teppichstreifen', -2.2 + rw * .58, .022, -.3, .035, .006, 1.16, mat(0xd5b18d), false, false);
+    cylinder(scene, -4.55, .28, 1.10, .43, .48, .52, mat(0xb28a63, .92), 32);
+    var blanket = sphere(scene, -4.55, .50, 1.10, .39, .12, .38, mat(0x87938b, .98));
+    // Hohe Topfpflanze neben dem Fenster.
+    cylinder(scene, -3.62, .29, -2.56, .28, .35, .55, mat(0xc48261, .6), 24);
+    for (var pl = 0; pl < 7; pl++) {
+      var angle = pl * Math.PI * 2 / 7;
+      curveTube(scene, [[-3.62,.55,-2.56],[-3.62 + Math.cos(angle) * .12,.92,-2.56 + Math.sin(angle) * .12],[-3.62 + Math.cos(angle) * .32,1.32,-2.56 + Math.sin(angle) * .28]], .018, mat(0x51775a), 16);
+      var leaf = sphere(scene, -3.62 + Math.cos(angle) * .30, 1.21, -2.56 + Math.sin(angle) * .26, .12, .27, .07, mat(pl % 2 ? 0x668c66 : 0x78966d));
+      leaf.rotation.z = Math.cos(angle) * .42; leaf.rotation.x = Math.sin(angle) * .28;
+    }
+
+    // Kratzstamm und Federmaus als erreichbare Spielzeuge.
+    cylinder(scene, 4.45, .53, 1.82, .14, .14, 1.0, mat(0xbda783, .96), 20);
+    cylinder(scene, 4.45, .07, 1.82, .37, .40, .12, mat(0x786650, .8), 24);
+    cylinder(scene, 4.45, 1.09, 1.82, .30, .30, .10, woodLight, 24);
+    var toyBody = sphere(scene, 1.45, .10, 2.1, .20, .095, .12, mat(0x8679a0, .45));
+    var toyEar1 = sphere(scene, 1.34, .18, 2.1, .06, .08, .025, mat(0x9c8eb5, .45)); toyEar1.rotation.z = -.5;
+    var toyEar2 = sphere(scene, 1.56, .18, 2.1, .06, .08, .025, mat(0x9c8eb5, .45)); toyEar2.rotation.z = .5;
+    curveTube(scene, [[1.63,.1,2.1],[1.84,.12,2.09],[1.98,.16,2.14]], .012, mat(0xc7a767), 14);
+    var bowl = new THREE.Mesh(new THREE.CylinderGeometry(.42,.34,.19,32,1,true), ceramic);
+    bowl.position.set(-3.5, .11, 2.55); bowl.castShadow = true; bowl.receiveShadow = true; scene.add(bowl);
+    var bowlBottom = new THREE.Mesh(new THREE.CircleGeometry(.34, 32), mat(0xe5d6bd, .28)); bowlBottom.rotation.x = -Math.PI/2; bowlBottom.position.set(-3.5,.205,2.55); scene.add(bowlBottom);
+    for (var k = 0; k < 5; k++) sphere(scene, -3.66 + (k % 3) * .14, .205, 2.46 + Math.floor(k / 3) * .12, .043,.027,.043, mat(0x987e5e, .82), 12);
+
+    // Nala: weiche Formen, orange Tabby-Zeichnung, weiße Brust und Pfoten.
+    var cat = new THREE.Group(); cat.name = 'Nala'; scene.add(cat);
+    var fur = mat(0xd3894f, .94), furLight = mat(0xe6a66c, .94), stripe = mat(0x9d5737, .95);
+    var creamFur = mat(0xf3e6cf, .95), pink = mat(0xc87970, .6), eyeWhite = mat(0xf3eadb, .32);
+    var iris = mat(0x789763, .24), pupil = mat(0x202923, .16), noseMat = mat(0xcb8179, .3), whiskerMat = mat(0xe7d8c3, .65);
+    var body = sphere(cat, 0, .56, -.03, .39, .34, .65, fur, 32);
+    sphere(cat, 0, .38, .36, .28, .23, .35, creamFur, 28);
+    sphere(cat, 0, .52, .43, .16, .19, .23, creamFur, 24);
+    for (var side = -1; side <= 1; side += 2) {
+      for (var si = 0; si < 4; si++) {
+        var zz = -.43 + si * .25;
+        var mark = sphere(cat, side * (.31 - Math.abs(zz) * .05), .64, zz, .035, .19, .055, stripe, 16);
+        mark.rotation.z = side * -.22;
+      }
+      sphere(cat, side * .255, .43, .22, .12, .16, .21, creamFur, 20);
+    }
+    // Kopf und Gesicht.
+    var head = new THREE.Group(); head.position.set(0, .88, .48); cat.add(head);
+    sphere(head, 0, 0, 0, .335, .30, .32, furLight, 32);
+    // weiße Schnauze mit zwei runden Wangen
+    sphere(head, -.105, -.105, .238, .145, .105, .13, creamFur, 24);
+    sphere(head, .105, -.105, .238, .145, .105, .13, creamFur, 24);
+    sphere(head, 0, -.175, .25, .075, .045, .045, noseMat, 20);
+    curveTube(head, [[0,-.205,.286],[0,-.245,.29],[-.04,-.26,.28]], .008, stripe, 10);
+    curveTube(head, [[0,-.245,.29],[.04,-.26,.28]], .008, stripe, 10);
+    for (var eyeSide = -1; eyeSide <= 1; eyeSide += 2) {
+      sphere(head, eyeSide * .16, .047, .245, .102, .112, .055, eyeWhite, 24);
+      sphere(head, eyeSide * .16, .047, .29, .064, .079, .032, iris, 24);
+      sphere(head, eyeSide * .16, .047, .316, .026, .060, .017, pupil, 20);
+      sphere(head, eyeSide * .178, .078, .331, .018, .021, .011, mat(0xffffff,.1), 12);
+      var earShape = new THREE.Shape(); earShape.moveTo(-.17, .18); earShape.lineTo(.015, .18); earShape.lineTo(-.10, .48); earShape.quadraticCurveTo(-.15,.42,-.17,.18);
+      var earGeo = new THREE.ExtrudeGeometry(earShape, { depth: .075, bevelEnabled: true, bevelSegments: 2, steps: 1, bevelSize: .018, bevelThickness: .018 });
+      var ear = new THREE.Mesh(earGeo, fur); ear.position.x = eyeSide * .16; ear.position.z = -.035; ear.castShadow = true; head.add(ear);
+      var innerShape = new THREE.Shape(); innerShape.moveTo(-.14,.21); innerShape.lineTo(-.015,.21); innerShape.lineTo(-.095,.405); innerShape.closePath();
+      var inner = new THREE.Mesh(new THREE.ShapeGeometry(innerShape), pink); inner.position.set(eyeSide * .16,0,.053); head.add(inner);
+      // feine Schnurrhaare auf beiden Wangen
+      for (var wi = 0; wi < 3; wi++) {
+        var yy = -.09 - wi * .045;
+        curveTube(head, [[eyeSide * .16,yy,.27],[eyeSide * .29,yy + .015,.28],[eyeSide * .48,yy + (wi - 1) * .06,.25]], .0045, whiskerMat, 12);
+      }
+      // Tabby-Stirnzeichnung
+      var brow = sphere(head, eyeSide * .07, .213, .19, .028, .075, .018, stripe, 16); brow.rotation.z = eyeSide * -.25;
+    }
+    var tailPivot = new THREE.Group(); tailPivot.position.set(0, .58, -.58); cat.add(tailPivot);
+    curveTube(tailPivot, [[0,0,0],[.02,.08,-.22],[.06,.30,-.42],[.02,.54,-.58],[-.10,.66,-.66]], .075, fur, 30);
+    sphere(tailPivot, -.10, .66, -.66, .078, .08, .08, furLight, 16);
+    for (var ts = 0; ts < 3; ts++) {
+      var tailBand = sphere(tailPivot, .055 - ts * .01, .28 + ts * .12, -.39 - ts * .07, .078, .033, .045, stripe, 16);
+      tailBand.rotation.z = .35;
+    }
+    var legPivots = [];
+    for (var lx = -1; lx <= 1; lx += 2) for (var lz = -1; lz <= 1; lz += 2) {
+      var leg = new THREE.Group(); leg.position.set(lx * .245, .40, lz * .40); cat.add(leg);
+      cylinder(leg, 0, -.13, 0, .092, .112, .27, furLight, 18);
+      cylinder(leg, 0, -.285, .035, .073, .082, .16, creamFur, 18);
+      sphere(leg, 0, -.355, .075, .115, .072, .13, creamFur, 18);
+      legPivots.push({ mesh: leg, front: lz > 0, side: lx });
+    }
+    // kleine Fellbüschel an Brust und Wangen
+    for (var tuft = 0; tuft < 5; tuft++) {
+      var t = sphere(cat, (tuft - 2) * .055, .46, .47, .038,.13,.06, creamFur, 14); t.rotation.z = (tuft - 2) * .16;
+    }
+
+    var targets = [
+      { x: -3.48, z: 2.22, action: 'sniff', text: 'Nala schnuppert am Futternapf', duration: 4.4 },
+      { x: 1.18, z: 1.95, action: 'play', text: 'Nala spielt mit der Federmaus', duration: 4.8 },
+      { x: 4.02, z: 1.18, action: 'scratch', text: 'Nala streckt sich am Kratzstamm', duration: 5.2 },
+      { x: -4.15, z: .98, action: 'rest', text: 'Nala macht kurz Pause in ihrem Körbchen', duration: 5.8 },
+      { x: -2.35, z: -1.75, action: 'look', text: 'Nala schaut sich neugierig um', duration: 3.7 }
+    ];
+    var currentGoal = null, mode = 'walk', waitLeft = 0, walkPhase = 0, behaviorPhase = 0;
+    function setStatus(s) { statusText.textContent = s; }
+    function startGoal(goal) {
+      currentGoal = { x: goal.x, z: goal.z, action: goal.action || 'look', text: goal.text || 'Nala kommt zu dir', human: !!goal.human, duration: goal.duration || 5 };
+      mode = 'walk'; waitLeft = 0;
+      setStatus(currentGoal.human ? 'Nala hat dich entdeckt' : currentGoal.text);
+    }
+    function nextAutonomousGoal() {
+      var next = targets[Math.floor(Math.random() * targets.length)];
+      startGoal(next);
+    }
+    cat.position.set(-1.0, 0, 1.3);
+    startGoal(targets[0]);
+
+    var raycaster = new THREE.Raycaster();
+    var pointer = new THREE.Vector2();
+    renderer.domElement.addEventListener('pointerdown', function (event) {
+      if (event.button !== 0) return;
+      var rect = renderer.domElement.getBoundingClientRect();
+      pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+      pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(pointer, camera);
+      var hit = raycaster.intersectObject(floor, false)[0];
+      if (!hit) return;
+      var px = THREE.MathUtils.clamp(hit.point.x, -5.0, 5.0);
+      var pz = THREE.MathUtils.clamp(hit.point.z, -3.45, 3.45);
+      // Nala hält mit etwas Abstand vor dem angeklickten Platz an.
+      var dx = px - cat.position.x, dz = pz - cat.position.z, len = Math.sqrt(dx * dx + dz * dz);
+      if (len > .48) { px -= dx / len * .42; pz -= dz / len * .42; }
+      startGoal({ x: px, z: pz, action: 'greet', text: 'Nala ist bei dir', human: true, duration: 5 });
+    });
+
+    var clock = new THREE.Clock();
+    function animate() {
+      requestAnimationFrame(animate);
+      var dt = Math.min(clock.getDelta(), .05), now = clock.elapsedTime;
+      behaviorPhase += dt;
+      var walking = mode === 'walk';
+      if (walking && currentGoal) {
+        var dx = currentGoal.x - cat.position.x, dz = currentGoal.z - cat.position.z;
+        var dist = Math.sqrt(dx * dx + dz * dz);
+        if (dist < .10) {
+          cat.position.x = currentGoal.x; cat.position.z = currentGoal.z;
+          mode = 'wait'; waitLeft = currentGoal.human ? 5 : currentGoal.duration;
+          if (currentGoal.human) { setStatus('Nala bleibt noch einen Moment bei dir'); }
+          else setStatus(currentGoal.text);
+        } else {
+          var wanted = Math.atan2(dx, dz);
+          var angleDelta = ((wanted - cat.rotation.y + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+          cat.rotation.y += angleDelta * Math.min(1, dt * 5.5);
+          var step = Math.min(dist, dt * (currentGoal.human ? 1.48 : 1.05));
+          cat.position.x += dx / dist * step; cat.position.z += dz / dist * step;
+          walkPhase += dt * 10.5;
+        }
+      } else if (mode === 'wait') {
+        waitLeft -= dt;
+        if (waitLeft <= 0) nextAutonomousGoal();
+      }
+      var moving = mode === 'walk';
+      var stride = moving ? Math.sin(walkPhase) : 0;
+      for (var lp = 0; lp < legPivots.length; lp++) {
+        var legInfo = legPivots[lp];
+        var phaseOffset = legInfo.front ? 0 : Math.PI;
+        if (legInfo.side < 0) phaseOffset += Math.PI;
+        var swing = moving ? Math.sin(walkPhase + phaseOffset) * .43 : 0;
+        if (!moving && currentGoal && currentGoal.action === 'scratch' && legInfo.front && legInfo.side > 0) swing = Math.max(0, Math.sin(now * 10)) * .72;
+        if (!moving && currentGoal && currentGoal.action === 'play' && legInfo.front) swing = Math.max(0, Math.sin(now * 7 + phaseOffset)) * .35;
+        legInfo.mesh.rotation.x += (swing - legInfo.mesh.rotation.x) * Math.min(1, dt * 9);
+      }
+      cat.position.y = moving ? Math.abs(Math.sin(walkPhase * 2)) * .026 : (currentGoal && currentGoal.action === 'greet' ? Math.sin(now * 2) * .006 : 0);
+      head.rotation.x = 0;
+      if (!moving && currentGoal) {
+        if (currentGoal.action === 'sniff') head.rotation.x = Math.sin(now * 3) * .10 + .18;
+        if (currentGoal.action === 'play') head.rotation.x = Math.sin(now * 4) * .08;
+        if (currentGoal.action === 'greet') head.rotation.x = Math.sin(now * 2.2) * .035;
+        if (currentGoal.action === 'rest') head.rotation.x = .18;
+      }
+      head.rotation.x += (currentGoal && currentGoal.action === 'sniff' && !moving ? 0 : 0 - head.rotation.x) * Math.min(1, dt * 4);
+      tailPivot.rotation.x = Math.sin(now * (moving ? 4 : 1.7)) * (moving ? .15 : .08);
+      tailPivot.rotation.z = Math.sin(now * 1.2) * .10;
+      toyBody.rotation.y = Math.sin(now * 2.3) * .12;
+      renderer.render(scene, camera);
+    }
+    animate();
+    window.addEventListener('resize', function () {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix(); renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    });
+  }());
+  </script>
+</body>
+</html>

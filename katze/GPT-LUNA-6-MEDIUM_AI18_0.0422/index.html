@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Mimi – Küchenkatze</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#d9e3e1;font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;color:#293d3b}canvas{display:block;width:100%;height:100%;touch-action:none}.hud{position:fixed;z-index:2;pointer-events:none}.brand{top:26px;left:30px}.brand .eyebrow{font-size:10px;font-weight:800;letter-spacing:.2em;color:#657b74;text-transform:uppercase}.brand h1{font-family:Georgia,serif;font-size:30px;font-weight:500;letter-spacing:-.04em;margin:4px 0 0}.brand p{margin:5px 0;color:#6b7b76;font-size:12px}.status{top:25px;right:28px;display:flex;align-items:center;gap:9px;padding:11px 15px;border:1px solid #fff9;border-radius:20px;background:#fff9;box-shadow:0 6px 24px #30484112;font-size:11px;font-weight:650;color:#4d6560;backdrop-filter:blur(8px)}.dot{width:7px;height:7px;border-radius:50%;background:#82a77c;box-shadow:0 0 0 3px #82a77c27}.hint{left:50%;bottom:22px;transform:translateX(-50%);white-space:nowrap;border:1px solid #ffffffc9;background:#fff9;color:#62726d;border-radius:24px;padding:10px 15px;font-size:11px;box-shadow:0 5px 22px #30484112}.hint b{color:#405c55}.credit{position:fixed;right:22px;bottom:20px;font-size:9px;letter-spacing:.13em;text-transform:uppercase;color:#82918b}@media(max-width:600px){.brand{left:18px;top:17px}.brand h1{font-size:24px}.brand p{max-width:180px}.status{right:13px;top:15px;padding:9px 11px;font-size:10px}.hint{bottom:15px;font-size:10px}.credit{display:none}}
+</style>
+<script src="../../vendor/three.min.js"></script>
+</head>
+<body>
+<div class="hud brand"><div class="eyebrow">Ein kleiner Küchenbesuch</div><h1>Mimi zuhause</h1><p>Eine neugierige Katze auf leisen Pfoten</p></div>
+<div class="hud status"><i class="dot"></i><span id="mood">Auf Entdeckungstour</span></div>
+<div class="hud hint"><b>Klick in den Raum</b> — Mimi kommt zu dir und bleibt kurz</div><div class="credit">Ein sonniger Nachmittag · 01</div>
+<script>
+(()=>{
+const scene=new THREE.Scene();scene.background=new THREE.Color('#dce8e4');scene.fog=new THREE.Fog('#dce8e4',18,34);
+const camera=new THREE.PerspectiveCamera(36,innerWidth/innerHeight,.1,100);camera.position.set(10,9.3,13);camera.lookAt(0,1.35,0);
+const renderer=new THREE.WebGLRenderer({antialias:true,alpha:false});renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.setSize(innerWidth,innerHeight);renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.18;document.body.appendChild(renderer.domElement);
+scene.add(new THREE.HemisphereLight('#fff8e9','#81958a',2.2));const sun=new THREE.DirectionalLight('#fff1d2',3.3);sun.position.set(-5,10,7);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);sun.shadow.camera.left=-12;sun.shadow.camera.right=12;sun.shadow.camera.top=12;sun.shadow.camera.bottom=-12;sun.shadow.bias=-.0002;scene.add(sun);
+const mat=(c,r=.8,m=0)=>new THREE.MeshStandardMaterial({color:c,roughness:r,metalness:m});const cream=mat('#f3eee1'),sage=mat('#829a83'),darkgreen=mat('#536d5e'),wood=mat('#bd8d61'),woodlight=mat('#d7b48a'),tile=mat('#d8d6ca'),gold=mat('#c49a5c',.35,.72),white=mat('#fffaf0'),black=mat('#282d2b',.23),pink=mat('#cc8c86'),ginger=mat('#d28c4c'),stripe=mat('#f2c995'),eye=mat('#aebd55',.2);
+function box(w,h,d,x,y,z,material,group=scene){const o=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),material);o.position.set(x,y,z);o.castShadow=true;o.receiveShadow=true;group.add(o);return o}function sphere(x,y,z,sx,sy,sz,material,g=scene){const o=new THREE.Mesh(new THREE.SphereGeometry(1,24,16),material);o.position.set(x,y,z);o.scale.set(sx,sy,sz);o.castShadow=true;g.add(o);return o}function cylinder(rt,rb,h,x,y,z,material,g=scene,segments=24){const o=new THREE.Mesh(new THREE.CylinderGeometry(rt,rb,h,segments),material);o.position.set(x,y,z);o.castShadow=true;o.receiveShadow=true;g.add(o);return o}
+// Warm timber floor and soft rug
+box(18,.22,14,0,-.12,0,woodlight);for(let z=-6.5;z<7;z+=1.05)box(18,.012,.014,0,.001,z,wood);
+const rug=mat('#a8b8a1');const rugmesh=new THREE.Mesh(new THREE.CylinderGeometry(3.35,3.35,.045,64),rug);rugmesh.scale.z=.72;rugmesh.position.set(0,.02,1);rugmesh.receiveShadow=true;scene.add(rugmesh);for(let i=0;i<32;i++){const a=i/32*Math.PI*2;const d=sphere(Math.cos(a)*3.2,.05,1+Math.sin(a)*2.3,.055,.018,.055,cream);}
+// Back and side walls, tiled backsplash
+box(18,7,.25,0,3.4,-7,cream);box(.25,7,14,-9,3.4,0,cream);box(18,1.05,.08,0,2.52,-6.84,tile);for(let x=-8.5;x<9;x+=1.5)box(.018,1,.012,x,2.52,-6.78,white);for(let y=2.1;y<3.05;y+=.5)box(18,.018,.012,0,y,-6.77,white);
+// Window and sunlit panes
+box(3.4,2.5,.16,-5.7,4.65,-6.78,wood);box(3.06,2.2,.09,-5.7,4.65,-6.66,mat('#b9d5d3',.25));box(.09,2.25,.04,-5.7,4.65,-6.58,white);box(3.1,.09,.04,-5.7,4.65,-6.58,white);box(3.8,.14,.5,-5.7,3.33,-6.5,woodlight);
+// Counters, sage cabinetry, brass pulls
+for(let x=-3.6;x<8;x+=1.48){box(1.42,1.35,.95,x,.78,-6.05,sage);box(1.42,.09,.98,x,.17,-6.02,darkgreen);box(1.42,.025,.02,x,1.42,-5.55,darkgreen);cylinder(.025,.025,.2,x,1.05,-5.53,gold,scene,12)}box(12,.18,1.2,2.1,1.53,-6.02,woodlight);box(12,.08,1.22,2.1,1.39,-6.02,white);
+// Range and copper kettle
+box(2.2,.08,1,1.5,1.65,-5.95,black);for(let x=.75;x<=2.25;x+=.75)for(let z=-6.25;z<=-5.7;z+=.55)cylinder(.18,.18,.025,x,1.72,z,black,scene,28);
+const kettle=new THREE.Group();cylinder(.31,.28,.48,0,0,0,gold,kettle,32);sphere(0,.24,0,.22,.07,.22,gold,kettle);cylinder(.07,.07,.09,0,.3,0,black,kettle,20);const spout=cylinder(.065,.14,.4,.34,.06,0,gold,kettle);spout.rotation.z=-.8;const handle=new THREE.Mesh(new THREE.TorusGeometry(.23,.035,10,24,Math.PI),gold);handle.position.set(-.03,.22,0);handle.rotation.z=Math.PI/2;kettle.add(handle);kettle.position.set(3.35,1.91,-5.95);scene.add(kettle);
+// Refrigerator at the left end
+box(1.65,4.6,1.35,-7.55,2.3,-5.9,mat('#e5e9e5',.25,.18));box(1.56,2.95,.025,-7.55,2.98,-5.2,white);box(1.56,1.5,.025,-7.55,1.02,-5.2,cream);box(.035,.65,.06,-6.98,3.05,-5.13,gold);box(.035,.45,.06,-6.98,1.1,-5.13,gold);
+// Small kitchen island and stools
+box(4.5,1.45,1.5,-.4,.78,-1.7,sage);box(4.9,.18,1.78,-.4,1.58,-1.7,woodlight);box(4.9,.06,1.78,-.4,1.69,-1.7,white);for(let x of [-2.25,1.45])for(let z of [-2.22,-1.18])box(.12,.78,.12,x,.4,z,darkgreen);
+// Fruit bowl with apples and pears
+cylinder(.62,.42,.18,-.25,1.84,-1.7,white,scene,40);for(const [x,z,c] of [[-.5,-1.72,'#c96950'],[-.05,-1.78,'#d7ad59'],[-.3,-1.48,'#78936c']]){sphere(x,2.05,z,.2,.2,.2,mat(c));cylinder(.025,.025,.1,x,2.27,z,wood)}
+// Dining nook, table, legs, chairs
+box(2.5,.16,1.55,5.75,.95,-.2,woodlight);for(let x of [4.75,6.75])for(let z of [-.75,.35])box(.1,.9,.1,x,.47,z,wood);
+for(let x of [4.6,6.9]){box(.8,.13,.8,x,.57,1.25,sage);for(let z of [.93,1.57])box(.075,.52,.075,x,.27,z,wood);box(.8,.85,.1,x,1.0,1.66,sage);box(.62,.07,.03,x,1.22,1.59,white)}
+// Plant and pots, stove-side utensils
+cylinder(.28,.2,.45,-8.05,.23,5.2,mat('#c58d71'));for(let i=0;i<7;i++){const a=i*Math.PI*2/7;sphere(-8.05+Math.cos(a)*.23,.9,5.2+Math.sin(a)*.23,.12,.43,.12,sage).rotation.z=Math.cos(a)*.32}sphere(-8.05,1.24,5.2,.16,.29,.16,darkgreen);
+// Kitchen cat: layered meshes, expressive face, striped tail, articulated legs
+const cat=new THREE.Group();scene.add(cat);const body=sphere(0,.72,0,.56,.52,.85,ginger,cat);body.rotation.x=-.06;
+// cream bib and belly patch
+sphere(0,.56,.54,.39,.39,.3,cream,cat);const head=new THREE.Group();cat.add(head);sphere(0,1.35,.53,.49,.43,.45,ginger,head);
+// ears with inset
+for(const side of [-1,1]){const e=new THREE.Mesh(new THREE.ConeGeometry(.23,.48,4),ginger);e.position.set(side*.31,1.68,.48);e.rotation.z=side*-.12;e.castShadow=true;head.add(e);const ei=new THREE.Mesh(new THREE.ConeGeometry(.12,.28,4),pink);ei.position.set(side*.31,1.68,.57);ei.rotation.z=side*-.12;head.add(ei);sphere(side*.19,1.37,.91,.12,.15,.035,white,head);sphere(side*.19,1.38,.944,.057,.091,.022,eye,head);sphere(side*.19,1.38,.964,.022,.07,.012,black,head);sphere(side*.17,1.42,.98,.018,.024,.01,white,head)}
+sphere(0,1.22,.93,.075,.05,.04,pink,head);for(const side of [-1,1]){const whisk=new THREE.Mesh(new THREE.CylinderGeometry(.008,.008,.38,6),white);whisk.position.set(side*.22,1.2,.93);whisk.rotation.z=side*.16;head.add(whisk)}
+const legs=[];for(const x of [-.35,.35])for(const z of [-.52,.52]){const leg=new THREE.Group();leg.position.set(x,.55,z);const limb=cylinder(.105,.13,.48,0,-.18,0,ginger,leg);sphere(0,-.4,.05,.14,.09,.18,cream,leg);cat.add(leg);legs.push(leg)}
+// Tail segments animated as a waving curve
+const tailParts=[];for(let i=0;i<7;i++){const t=sphere(0,0,0,.12-i*.008,.12-i*.008,.22, i%3===1?stripe:ginger,cat);tailParts.push(t)}
+// whisker freckles and brows
+for(const s of [-1,1])for(let i=0;i<3;i++)sphere(s*(.12+i*.045),1.2-(i%2)*.045,.966,.018,.018,.012,darkgreen,head);
+const raycaster=new THREE.Raycaster(),pointer=new THREE.Vector2(),floorPlane=new THREE.Plane(new THREE.Vector3(0,1,0),0),hit=new THREE.Vector3();let target=null,holdUntil=0,mode='roam',lastMove=0,phase=0;const mood=document.getElementById('mood');let nextRoam=performance.now()+1200;
+function setMood(t){mood.textContent=t}
+function clicked(e){const r=renderer.domElement.getBoundingClientRect();pointer.x=(e.clientX-r.left)/r.width*2-1;pointer.y=-((e.clientY-r.top)/r.height)*2+1;raycaster.setFromCamera(pointer,camera);if(raycaster.ray.intersectPlane(floorPlane,hit)){hit.x=THREE.MathUtils.clamp(hit.x,-7.8,7.8);hit.z=THREE.MathUtils.clamp(hit.z,-5.6,5.8);target=new THREE.Vector3(hit.x,0,hit.z);mode='user';holdUntil=0;setMood('Mimi kommt zu dir')}}renderer.domElement.addEventListener('pointerdown',clicked);
+const spots=[new THREE.Vector3(-5,0,-3.6),new THREE.Vector3(-3.2,0,1.8),new THREE.Vector3(3.5,0,-.3),new THREE.Vector3(5,0,2.7),new THREE.Vector3(0,0,3.9),new THREE.Vector3(6,0,-3.7)];function chooseRoam(){target=spots[Math.floor(Math.random()*spots.length)].clone().add(new THREE.Vector3((Math.random()-.5)*1.3,0,(Math.random()-.5)*1.3));mode='roam';setMood(['Auf Entdeckungstour','Schnuppert in der Küche','Schleicht durchs Zimmer'][Math.floor(Math.random()*3)])}
+function updateCat(dt,time){phase+=dt;const pos=new THREE.Vector3(cat.position.x,0,cat.position.z);if(mode==='rest'){if(time>holdUntil){mode='roam';target=null;nextRoam=time+1200;setMood('Auf Entdeckungstour')}head.rotation.x=Math.sin(phase*1.5)*.045;return}if(!target&&time>nextRoam)chooseRoam();if(target){const delta=target.clone().sub(pos);const dist=delta.length();if(dist<.13){cat.position.x=target.x;cat.position.z=target.z;target=null;if(mode==='user'){mode='rest';holdUntil=time+5000;setMood('Macht es sich bei dir gemütlich')}else{nextRoam=time+1700+Math.random()*1800;setMood('Untersucht die Küchentischbeine')}}else{const dir=delta.normalize();cat.position.addScaledVector(dir,dt*(mode==='user'?1.65:1.05));cat.rotation.y=Math.atan2(dir.x,dir.z);legs.forEach((l,i)=>{l.rotation.x=Math.sin(phase*9+(i%2)*Math.PI)*.45});cat.position.y=Math.abs(Math.sin(phase*9))*.045;head.rotation.x=Math.sin(phase*3)*.035;}}else{legs.forEach(l=>l.rotation.x*=.8);cat.position.y=Math.sin(phase*2)*.012;head.rotation.x=Math.sin(phase*1.6)*.025}const base=new THREE.Vector3(cat.position.x,.86,cat.position.z-.83);tailParts.forEach((p,i)=>{const u=(i+1)/7;p.position.set(base.x+Math.sin(phase*2.2+u*2)*(.05+u*.36),base.y+u*.65+Math.sin(phase*2+u*3)*.14,base.z-u*.52);p.rotation.x=-.4+u*.45;p.rotation.z=Math.sin(phase*2+u*2)*.35})}
+let last=performance.now();function animate(now){requestAnimationFrame(animate);const dt=Math.min((now-last)/1000,.04);last=now;updateCat(dt,now);renderer.render(scene,camera)}requestAnimationFrame(animate);
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
+})();
+</script>
+</body></html>

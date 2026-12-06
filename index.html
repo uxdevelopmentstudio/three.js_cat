@@ -222,7 +222,7 @@
         <h1>Küchenkatzen im Modellvergleich</h1>
         <p class="intro">Vergleiche die gerenderten Testseiten. Klicke auf eine Vorschau, um die zugehörige interaktive index.html in einem neuen Tab zu öffnen.</p>
       </div>
-      <div class="count">21 Testseiten</div>
+      <div class="count">25 Testseiten</div>
     </header>
     <details class="brief">
       <summary>Aufgabenstellung aus job.md</summary>
@@ -372,6 +372,30 @@
       <div><dt>Kosten</dt><dd>0.15</dd></div>
     </dl>
   </div>
+</article>
+<article class="card">
+  <a class="preview" href="./katze/GPT-LUNA-6-LOW_AI10_0.0051/index.html" target="_blank" rel="noopener noreferrer" aria-label="Testseite GPT-Luna 6 Low öffnen">
+    <img src="./previews/gpt-luna-6-pending.svg" alt="Screenshot der GPT-Luna-6-Low-Testseite noch ausstehend" loading="lazy"><span>Testseite öffnen <span aria-hidden="true">↗</span></span>
+  </a>
+  <div class="card-body"><h2>GPT-Luna 6</h2><dl class="metrics"><div><dt>Reasoning</dt><dd>Low</dd></div><div><dt>AI Index</dt><dd>10</dd></div><div><dt>Kosten</dt><dd>0.0051</dd></div></dl></div>
+</article>
+<article class="card">
+  <a class="preview" href="./katze/GPT-LUNA-6-MEDIUM_AI18_0.0422/index.html" target="_blank" rel="noopener noreferrer" aria-label="Testseite GPT-Luna 6 Medium öffnen">
+    <img src="./previews/gpt-luna-6-pending.svg" alt="Screenshot der GPT-Luna-6-Medium-Testseite noch ausstehend" loading="lazy"><span>Testseite öffnen <span aria-hidden="true">↗</span></span>
+  </a>
+  <div class="card-body"><h2>GPT-Luna 6</h2><dl class="metrics"><div><dt>Reasoning</dt><dd>Medium</dd></div><div><dt>AI Index</dt><dd>18</dd></div><div><dt>Kosten</dt><dd>0.0422</dd></div></dl></div>
+</article>
+<article class="card">
+  <a class="preview" href="./katze/GPT-LUNA-6-HIGH_AI21_0.0729/index.html" target="_blank" rel="noopener noreferrer" aria-label="Testseite GPT-Luna 6 High öffnen">
+    <img src="./previews/gpt-luna-6-pending.svg" alt="Screenshot der GPT-Luna-6-High-Testseite noch ausstehend" loading="lazy"><span>Testseite öffnen <span aria-hidden="true">↗</span></span>
+  </a>
+  <div class="card-body"><h2>GPT-Luna 6</h2><dl class="metrics"><div><dt>Reasoning</dt><dd>High</dd></div><div><dt>AI Index</dt><dd>21</dd></div><div><dt>Kosten</dt><dd>0.0729</dd></div></dl><p class="note">Erstprompt: Szenenaufbau brach bei <code>false</code> als Gruppenargument für <code>box()</code> ab (<code>group.add()</code>); Fenster-Aufrufe ebenfalls betroffen. Behebung erforderte einen zweiten Prompt. <a href="./katze/GPT-LUNA-6-HIGH_AI21_0.0729/index.html#prompt-feedback" target="_blank" rel="noopener noreferrer">Details</a></p></div>
+</article>
+<article class="card">
+  <a class="preview" href="./katze/GPT-LUNA-6-XHIGH_AI23_0.10/index.html" target="_blank" rel="noopener noreferrer" aria-label="Testseite GPT-Luna 6 Xhigh öffnen">
+    <img src="./previews/gpt-luna-6-pending.svg" alt="Screenshot der GPT-Luna-6-Xhigh-Testseite noch ausstehend" loading="lazy"><span>Testseite öffnen <span aria-hidden="true">↗</span></span>
+  </a>
+  <div class="card-body"><h2>GPT-Luna 6</h2><dl class="metrics"><div><dt>Reasoning</dt><dd>Xhigh</dd></div><div><dt>AI Index</dt><dd>23</dd></div><div><dt>Kosten</dt><dd>0.10</dd></div></dl></div>
 </article>
 <article class="card">
   <a class="preview" href="./katze/GPT-SOL-6.2-MAX_AI57_1.01/index.html" target="_blank" rel="noopener noreferrer" aria-label="Testseite GPT-Sol 6.2 öffnen">
@@ -547,7 +571,7 @@
   <script>
     const gallery = document.querySelector('.grid');
     const cards = [...gallery.querySelectorAll('.card')];
-    const reasoningOrder = ['low', 'medium', 'high', 'max'];
+    const reasoningOrder = ['low', 'medium', 'high', 'xhigh', 'max'];
     const sortCards = () => {
       const [key, direction] = document.querySelector('#sort-order').value.split('-');
       const multiplier = direction === 'desc' ? -1 : 1;
