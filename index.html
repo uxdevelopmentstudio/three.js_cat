@@ -27,15 +27,26 @@
     .wrap { max-width: 1540px; margin: auto; padding: 32px 36px 64px; }
     .hero {
       display: flex;
-      align-items: end;
+      align-items: center;
       justify-content: space-between;
-      gap: 30px;
+      gap: 22px;
       padding: 38px 42px;
       border-radius: 24px;
       background: var(--deep);
       color: #f8f3e8;
       box-shadow: var(--shadow);
     }
+    .hero-copy { flex: 1 1 auto; min-width: 0; }
+    .hero-cat {
+      flex: 0 0 340px;
+      width: 340px;
+      height: 250px;
+      overflow: hidden;
+      border: 1px solid rgba(255,255,255,.16);
+      border-radius: 20px;
+      background: rgba(255,255,255,.06);
+    }
+    .hero-cat iframe { display: block; width: 100%; height: 100%; border: 0; }
     .eyebrow {
       margin: 0 0 14px;
       color: #d7b08c;
@@ -197,13 +208,15 @@
     @media (max-width: 1120px) { .grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
     @media (max-width: 800px) {
       .wrap { padding: 20px 18px 42px; }
-      .hero { align-items: start; flex-direction: column; padding: 28px 25px; }
+      .hero { align-items: stretch; flex-direction: column; padding: 28px 25px; }
+      .hero-cat { align-self: center; flex-basis: auto; width: min(100%, 420px); height: 240px; }
       .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-top: 18px; }
       h2 { font-size: 17px; }
     }
     @media (max-width: 520px) {
       .grid { grid-template-columns: 1fr; }
       .hero { border-radius: 18px; }
+      .hero-cat { height: 210px; }
       .card-body { padding: 15px; }
       h2 { min-height: 0; }
       .sortbar { align-items: stretch; flex-direction: column; }
@@ -217,10 +230,13 @@
 <body>
   <main class="wrap">
     <header class="hero">
-      <div>
+      <div class="hero-copy">
         <p class="eyebrow">Three.js · Katzenküchen</p>
         <h1>Küchenkatzen im Modellvergleich</h1>
         <p class="intro">Vergleiche die gerenderten Testseiten. Klicke auf eine Vorschau, um die zugehörige interaktive index.html in einem neuen Tab zu öffnen.</p>
+      </div>
+      <div class="hero-cat">
+        <iframe src="./Katze.html?embed=1" title="Mimi, die interaktive Three.js-Katze" loading="eager"></iframe>
       </div>
       <div class="count">25 Testseiten</div>
     </header>
@@ -245,6 +261,8 @@
         <option value="model-desc">Modell Z–A</option>
         <option value="reasoning-asc">Reasoning: Low bis Max</option>
         <option value="reasoning-desc">Reasoning: Max bis Low</option>
+        <option value="aiindex-asc">AI Index: niedrigster zuerst</option>
+        <option value="aiindex-desc">AI Index: höchster zuerst</option>
       </select>
     </div>
     <section class="grid" aria-label="Testseiten nach Modell und Reasoning"><article class="card">
@@ -591,6 +609,17 @@
         };
         const byModel = modelA.localeCompare(modelB, 'de') * multiplier;
         if (key === 'model') return byModel || byReasoning();
+        if (key === 'aiindex') {
+          const scoreA = Number(a.querySelector('.metrics div:nth-child(2) dd').textContent.trim());
+          const scoreB = Number(b.querySelector('.metrics div:nth-child(2) dd').textContent.trim());
+          const missingA = !Number.isFinite(scoreA);
+          const missingB = !Number.isFinite(scoreB);
+          if (missingA || missingB) {
+            if (missingA && missingB) return modelA.localeCompare(modelB, 'de');
+            return missingA ? 1 : -1;
+          }
+          return (scoreA - scoreB) * multiplier || modelA.localeCompare(modelB, 'de');
+        }
         if (indexA < 0 || indexB < 0) {
           if (indexA < 0 && indexB < 0) return modelA.localeCompare(modelB, 'de');
           return indexA < 0 ? 1 : -1;

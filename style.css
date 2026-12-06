@@ -38,3 +38,11 @@ canvas {
   font-size: 13px;
   opacity: 0.85;
 }
+
+.embedded-cat {
+  background: transparent;
+}
+
+.embedded-cat .overlay {
+  display: none;
+}

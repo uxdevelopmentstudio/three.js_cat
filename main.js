@@ -1,8 +1,13 @@
 THREE.ColorManagement.legacyMode = false;
 
+const embedded = new URLSearchParams(window.location.search).has('embed');
+if (embedded) {
+  document.documentElement.classList.add('embedded-cat');
+  document.body.classList.add('embedded-cat');
+}
 const scene = new THREE.Scene();
-scene.background = new THREE.Color('#fff1f5');
-scene.fog = new THREE.Fog('#fff1f5', 12, 26);
+scene.background = embedded ? null : new THREE.Color('#fff1f5');
+if (!embedded) scene.fog = new THREE.Fog('#fff1f5', 12, 26);
 
 const camera = new THREE.PerspectiveCamera(38, window.innerWidth / window.innerHeight, 0.1, 100);
 const cameraTarget = new THREE.Vector3(0, 2, 0);
@@ -19,7 +24,8 @@ function updateCamera() {
 }
 updateCamera();
 
-const renderer = new THREE.WebGLRenderer({ antialias: true });
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: embedded });
+if (embedded) renderer.setClearColor(0x000000, 0);
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
